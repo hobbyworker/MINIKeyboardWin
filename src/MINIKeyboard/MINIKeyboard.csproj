@@ -32,6 +32,16 @@
     <AssemblyMetadata Include="Website" Value="$(BrandWebsite)" Condition="'$(BrandWebsite)' != ''" />
     <AssemblyMetadata Include="IssueUrl" Value="$(BrandIssueUrl)" Condition="'$(BrandIssueUrl)' != ''" />
   </ItemGroup>
+  <!-- What the brand adds from outside the repository, if it has any (Brand.props): a project of its own
+       (BrandExtraProject), and a file of its own compiled in place of BrandComposition.cs (BrandComposition) that hands
+       what that project makes to the composition root. Without them the app builds as it is. -->
+  <ItemGroup Condition="'$(BrandExtraProject)' != '' and Exists('$(BrandExtraProject)')">
+    <ProjectReference Include="$(BrandExtraProject)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BrandComposition)' != '' and Exists('$(BrandComposition)')">
+    <Compile Remove="BrandComposition.cs" />
+    <Compile Include="$(BrandComposition)" Link="BrandComposition.cs" />
+  </ItemGroup>
   <ItemGroup>
     <!-- The licenses of the software the app carries, next to the exe as Licenses\*.txt (Settings ▸ About) — Velopack's
          only in the direct download, which carries it. -->

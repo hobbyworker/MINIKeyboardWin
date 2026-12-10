@@ -30,6 +30,9 @@ internal sealed class Header
     private readonly Button retry = new() { Content = T("Retry"), VerticalAlignment = VerticalAlignment.Center };
     private readonly ProgressRing spinner = new() { Width = 16, Height = 16, IsActive = false };
     private readonly Segmented layers = new();
+
+    /// <summary>Reading and saving, on the right of the command row — and a build's button after Save.</summary>
+    private readonly StackPanel actions;
     private readonly StackPanel status = new()
     {
         Orientation = Orientation.Horizontal,
@@ -168,8 +171,8 @@ internal sealed class Header
         dims = [icon, status, More];
         clickable = [Back, Keyboards, Info, identify, retry, More];
 
-        // The command row: the layers in the middle, reading and saving on the right.
-        var actions = new StackPanel
+        // The command row: the layers in the middle, reading and saving on the right — and a build's button after Save.
+        actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
@@ -192,6 +195,17 @@ internal sealed class Header
 
     /// <summary>The title bar; the window drags by it, but for its buttons (<see cref="Attach"/>).</summary>
     public Grid Bar { get; }
+
+    /// <summary>
+    /// Puts a build's button right of Save (<see cref="IExtraSettings.HeaderButton"/>), as wide and tall as Save — it
+    /// follows Save's size, whose word differs by language.
+    /// </summary>
+    public void AddAfterSave(UIElement button)
+    {
+        if (button is FrameworkElement element)
+            Save.SizeChanged += (_, e) => (element.Width, element.Height) = (e.NewSize.Width, e.NewSize.Height);
+        actions.Children.Add(button);
+    }
 
     /// <summary>While Settings is open, in place of the menu.</summary>
     public Button Back { get; }
@@ -237,10 +251,10 @@ internal sealed class Header
         // After every layout: a change in the state's text moves the buttons after it, a resize moves the menu.
         Bar.LayoutUpdated += (_, _) =>
         {
-            if (Bar.XamlRoot is not { } root)
+            // A layout still comes while the window closes, after its AppWindow is gone — nothing to fit then.
+            if (Bar.XamlRoot is not { } root || window.AppWindow?.TitleBar is not { } titleBar)
                 return;
             var scale = root.RasterizationScale;
-            var titleBar = window.AppWindow.TitleBar;
             Fit(leftInset, titleBar.LeftInset / scale);
             Fit(rightInset, titleBar.RightInset / scale);
             RectInt32[] rects = [.. clickable

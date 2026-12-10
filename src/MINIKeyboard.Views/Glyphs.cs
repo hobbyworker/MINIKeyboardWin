@@ -36,6 +36,8 @@ internal static class Glyphs
     public const string Undo = "";
     public const string ChevronRight = "";
     public const string ChevronDown = "";
+    /// <summary>The chevron a settings card points with (ChevronRightMed), drawn mirrored in Arabic.</summary>
+    public const string ChevronForward = "";
     public const string Log = "";
     public const string Warning = "";
     public const string Sync = "";

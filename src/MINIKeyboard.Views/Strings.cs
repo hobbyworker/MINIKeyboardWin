@@ -15,7 +15,8 @@ public static class Strings
 {
     /// <summary>The languages there is a table for; English is the source and needs none.</summary>
     private static readonly string[] Translated =
-        ["ko", "ja", "zh-Hans", "zh-Hant", "es", "es-419", "pt-BR", "pt-PT", "fr", "de", "it", "pl", "ru", "id", "vi", "th", "ar"];
+        ["ko", "ja", "zh-Hans", "zh-Hant", "es", "es-419", "pt-BR", "pt-PT", "fr", "de", "it", "nl", "pl", "ru", "sv", "tr", "id", "vi",
+            "th", "hi", "ar"];
 
     /// <summary>The regions whose Spanish is Latin America's: Latin America itself (419), its countries and the US.</summary>
     private static readonly HashSet<string> LatinAmericanSpanish =
@@ -48,11 +49,15 @@ public static class Strings
         "fr" => "fr-FR",
         "de" => "de-DE",
         "it" => "it-IT",
+        "nl" => "nl-NL",
         "pl" => "pl-PL",
         "ru" => "ru-RU",
+        "sv" => "sv-SE",
+        "tr" => "tr-TR",
         "id" => "id-ID",
         "vi" => "vi-VN",
         "th" => "th-TH",
+        "hi" => "hi-IN",
         "ar" => "ar-SA",
         var language => language, // pt-BR, pt-PT
     };

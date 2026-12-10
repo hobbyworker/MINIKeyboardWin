@@ -29,6 +29,18 @@ public sealed class EditorDependencies
 
     /// <summary>Choosing which of the keyboards plugged in is open.</summary>
     public SelectKeyboardUseCase? SelectKeyboard { get; init; }
+
+    /// <summary>
+    /// Told each time a keyboard on USB took a save — the user got what they came for. Not for the simulator's saves, a
+    /// save the keyboard read back differently, one that couldn't be read back, or one that failed.
+    /// </summary>
+    public Action? KeyboardSaved { get; init; }
+
+    /// <summary>
+    /// The simulator's saves are told too — for trying what a build says after a few saves without a keyboard. Debug
+    /// builds only (<c>MINIKEYBOARD_COUNT_SIMULATOR_SAVES=1</c>).
+    /// </summary>
+    public bool CountsSimulatorSaves { get; init; }
 }
 
 /// <summary>What the editor holds between the user's doings.</summary>
@@ -466,6 +478,7 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
         }
         if (await KeyboardChangedAsync(serial))
             return;
+        var taken = false;
         Update(state =>
         {
             state.Activity = null;
@@ -479,6 +492,8 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
                         SaveCheck.CouldNotCheckCheck => new Notice.SavedUnchecked(),
                         _ => new Notice.Saved(state.KeyboardSource.IsSimulated),
                     });
+                    taken = state.Notice is Notice.Saved shown
+                        && (!shown.Simulated || dependencies.CountsSimulatorSaves);
                     break;
                 case (SaveOutcome.NothingToSave, _):
                     state.Show(new Notice.NothingToSave());
@@ -494,6 +509,8 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
                     break;
             }
         });
+        if (taken)
+            dependencies.KeyboardSaved?.Invoke();
     }
 
     // Layout

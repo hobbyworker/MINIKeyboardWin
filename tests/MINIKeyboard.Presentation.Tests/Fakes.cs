@@ -193,7 +193,10 @@ internal sealed class Fixture : IAsyncDisposable
     public EditorModel Editor { get; }
 
     /// <summary>A fixture whose device is set up by <paramref name="setUp"/> before the editor starts.</summary>
-    public static async Task<Fixture> CreateAsync(Action<FakeDevice>? setUp = null)
+    /// <param name="keyboardSaved">What the editor tells of each save a keyboard on USB took.</param>
+    /// <param name="countsSimulatorSaves">Whether the simulator's saves are told too (a debug build's try).</param>
+    public static async Task<Fixture> CreateAsync(
+        Action<FakeDevice>? setUp = null, Action? keyboardSaved = null, bool countsSimulatorSaves = false)
     {
         var connection = new FakeConnection();
         var device = new FakeDevice();
@@ -212,6 +215,8 @@ internal sealed class Fixture : IAsyncDisposable
             ObserveAttachedKeyboards = new ObserveAttachedKeyboardsUseCase(connection),
             SelectKeyboard = new SelectKeyboardUseCase(connection),
             KeyboardSource = new KeyboardSourceUseCase(sources),
+            KeyboardSaved = keyboardSaved,
+            CountsSimulatorSaves = countsSimulatorSaves,
         });
         var fixture = new Fixture(connection, device, profiles, sources, editor);
         await fixture.SettleAsync();

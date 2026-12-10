@@ -23,7 +23,9 @@ namespace MINIKeyboard.Views;
 /// <c>delay:2,150</c> (the second press waits 150 ms),
 /// <c>info</c>, and <c>action:&lt;name&gt;</c> for any of the window's commands (<c>device-log</c>,
 /// <c>preferences</c>, <c>about</c>, <c>shape</c> …); and, to look at what the other editions' steps don't show,
-/// <c>appearance:dark</c> (or <c>light</c>, <c>system</c>) and <c>menu</c>, the main menu.
+/// <c>appearance:dark</c> (or <c>light</c>, <c>system</c>), <c>menu</c>, the main menu, in Settings
+/// <c>scroll:end</c> and <c>expand:extras</c>, the sections a build adds, opened, and <c>saved:5</c>, a keyboard
+/// taking that many saves as far as a build's note is concerned.
 /// </remarks>
 public static partial class Screenshot
 {
@@ -169,6 +171,19 @@ public static partial class Screenshot
                 return true;
             case "action":
                 return main.Run(argument);
+            // The end of Settings — after action:preferences.
+            case "scroll" when argument == "end":
+                main.RevealSettingsEnd();
+                return true;
+            // The sections a build adds to Settings, opened — after action:preferences.
+            case "expand" when argument == "extras":
+                main.OpenSettingsExtras();
+                return true;
+            // A keyboard took a save so many times (saved:5) — what a build's own note counts; the data folder is fresh.
+            case "saved" when int.TryParse(argument, CultureInfo.InvariantCulture, out var times) && times > 0:
+                for (var time = 0; time < times; time++)
+                    main.KeyboardSaved();
+                return true;
             default:
                 return false;
         }

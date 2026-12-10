@@ -12,8 +12,9 @@ namespace MINIKeyboard.Views;
 /// <summary>The main window: the keyboard on top, what to give the selected key below.</summary>
 public sealed partial class MainWindow : Window
 {
-    /// <summary>The window's rows: the title bar, the simulator's bar, the update bar, then the keyboard or Settings.</summary>
-    private const int SimulatorRow = 1, UpdateRow = 2, ContentRow = 3;
+    /// <summary>The window's rows: the title bar, the simulator's bar, the update bar, a build's note, then the keyboard or
+    /// Settings.</summary>
+    private const int SimulatorRow = 1, UpdateRow = 2, NoteRow = 3, ContentRow = 4;
 
     private readonly AppInfo info;
     private readonly DeviceLogModel log;
@@ -37,6 +38,15 @@ public sealed partial class MainWindow : Window
     private readonly Grid content = new();
     private SettingsPage? settingsPage;
     private readonly InfoBar notice = new() { IsClosable = true, IsOpen = false };
+    /// <summary>What the build says once a keyboard took a save (<see cref="IExtraSettings.KeyboardSaved"/>), as the update
+    /// bar sits — under the header, until it is closed.</summary>
+    private readonly InfoBar savedNote = new()
+    {
+        IsOpen = false,
+        IsClosable = true,
+        Margin = new Thickness(16, 8, 16, 0),
+        Visibility = Visibility.Collapsed,
+    };
     private readonly Border noticeHolder;
     private readonly Border simulatorBar;
     private readonly Button simulatorBack = new()
@@ -46,6 +56,7 @@ public sealed partial class MainWindow : Window
     };
     private MenuFlyoutSubItem? simulatorMenu;
     private readonly UpdateBar? updateBar;
+    private readonly IExtraSettings? extras;
     private readonly ActionPanel panel;
     private readonly Inspector inspector;
     private readonly DialogHost dialogs;
@@ -58,11 +69,14 @@ public sealed partial class MainWindow : Window
     private DispatcherQueueTimer? noticeTimer;
 
     /// <param name="updates">The app's own updates, in the build that has them.</param>
+    /// <param name="extras">Settings from outside the repository, in the build that has them.</param>
     public MainWindow(
-        AppInfo info, InterfaceSettings settings, EditorModel editor, DeviceLogModel log, IAppUpdates? updates = null)
+        AppInfo info, InterfaceSettings settings, EditorModel editor, DeviceLogModel log, IAppUpdates? updates = null,
+        IExtraSettings? extras = null)
     {
         this.info = info;
         this.log = log;
+        this.extras = extras;
         Editor = editor;
         Settings = settings;
         Title = info.Name;
@@ -72,6 +86,8 @@ public sealed partial class MainWindow : Window
         Header = new Header(editor, info);
         ExtendsContentIntoTitleBar = true;
         Header.Attach(this);
+        if (extras?.HeaderButton(OpenSettingsSections) is { } extraButton)
+            Header.AddAfterSave(extraButton);
 
         // The keyboard.
         canvas.Selected += control => editor.Select(control);
@@ -140,6 +156,7 @@ public sealed partial class MainWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         simulatorBar = SimulatorBar();
         Grid.SetRow(simulatorBar, SimulatorRow);
@@ -147,6 +164,14 @@ public sealed partial class MainWindow : Window
         root.Children.Add(Header.Bar);
         root.Children.Add(simulatorBar);
         root.Children.Add(content);
+        if (extras is not null)
+        {
+            // The build opens and closes the bar; it takes room only while open.
+            savedNote.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) =>
+                savedNote.Visibility = savedNote.IsOpen ? Visibility.Visible : Visibility.Collapsed);
+            Grid.SetRow(savedNote, NoteRow);
+            root.Children.Add(savedNote);
+        }
         if (updates is not null)
         {
             updateBar = new UpdateBar(updates, settings, info.Name);
@@ -390,7 +415,8 @@ public sealed partial class MainWindow : Window
         if (settingsPage is null)
         {
             settingsPage = new SettingsPage(
-                Settings, info, ApplyAppearance, hasUpdates: updateBar is not null, showLicenses: ShowLicenses);
+                Settings, info, ApplyAppearance, hasUpdates: updateBar is not null, showLicenses: ShowLicenses,
+                extras: extras?.Sections() ?? []);
             Grid.SetRow((FrameworkElement)settingsPage.Root, ContentRow);
             root.Children.Add(settingsPage.Root);
         }
@@ -405,6 +431,19 @@ public sealed partial class MainWindow : Window
     {
         if (info.Licenses is { Count: > 0 } licenses)
             _ = dialogs.ShowAsync(LicensesDialog.Create(info, licenses));
+    }
+
+    /// <summary>
+    /// A keyboard on USB took a save: what the build adds may say something in the bar under the header (its thank-you
+    /// note), with a way to its sections in Settings.
+    /// </summary>
+    public void KeyboardSaved() => extras?.KeyboardSaved(new ExtraNote(savedNote, OpenSettingsSections));
+
+    /// <summary>Settings, on the sections the build adds, opened.</summary>
+    private void OpenSettingsSections()
+    {
+        ShowSettings(toAbout: false);
+        settingsPage?.OpenExtras();
     }
 
     private void HideSettings()
@@ -426,6 +465,14 @@ public sealed partial class MainWindow : Window
         if (dialogs.Current is { } dialog)
             dialog.RequestedTheme = theme;
     }
+
+#if DEBUG
+    /// <summary>For the debug screenshots: Settings, scrolled to its end.</summary>
+    internal void RevealSettingsEnd() => settingsPage?.RevealEnd();
+
+    /// <summary>For the debug screenshots: the sections the build adds to Settings, opened.</summary>
+    internal void OpenSettingsExtras() => settingsPage?.OpenExtras();
+#endif
 
     /// <summary>Opens what is known about the keyboard, as the header's button does.</summary>
     internal void ShowKeyboardInfo()

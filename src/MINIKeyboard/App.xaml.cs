@@ -43,6 +43,13 @@ public partial class App : Application
         if (Strings.Language is not null)
             Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = Strings.Current;
 
+        var info = Info();
+        // What the build adds from outside the repository (BrandComposition.cs) — nothing in a checkout. What it keeps is
+        // in a file of its own beside the app's settings.
+        var extras = BrandComposition.ExtraSettings(new ExtraSettingsContext(
+            Name, info.Version, Strings.Current, ExtraSettingsFile.Load(Path.Combine(data, "extra-settings.json")),
+            () => window is null ? 0 : WinRT.Interop.WindowNative.GetWindowHandle(window)));
+
         var log = new DeviceLogStore();
         var profiles = new FileLayoutProfiles(Path.Combine(data, "layouts.json"));
         // Settings ▸ Keyboard, asked at every write.
@@ -61,10 +68,13 @@ public partial class App : Application
             KeyboardSource = source,
             ObserveAttachedKeyboards = new ObserveAttachedKeyboardsUseCase(keyboards),
             SelectKeyboard = new SelectKeyboardUseCase(keyboards),
+            // To the window, which hands what the build adds its bar under the header.
+            KeyboardSaved = extras is null ? null : () => window?.KeyboardSaved(),
+            CountsSimulatorSaves = CountsSimulatorSaves(),
         });
         var deviceLog = new DeviceLogModel(new DeviceLogUseCase(log));
 
-        window = new MainWindow(Info(), settings, editor, deviceLog, Updates());
+        window = new MainWindow(info, settings, editor, deviceLog, Updates(), extras);
         // The taskbar's and Alt+Tab's icon; the exe's own is the same file (ApplicationIcon). No brand icon, Windows'.
         if (Asset("AppIcon.ico") is { } icon)
             window.AppWindow.SetIcon(icon);
@@ -149,6 +159,19 @@ public partial class App : Application
             return custom;
 #endif
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name);
+    }
+
+    /// <summary>
+    /// Whether the simulator's saves count as a keyboard's — a debug build given <c>MINIKEYBOARD_COUNT_SIMULATOR_SAVES=1</c>,
+    /// for trying what the build says after a few saves without a keyboard. Never in a release build.
+    /// </summary>
+    private static bool CountsSimulatorSaves()
+    {
+#if DEBUG
+        return Environment.GetEnvironmentVariable("MINIKEYBOARD_COUNT_SIMULATOR_SAVES") == "1";
+#else
+        return false;
+#endif
     }
 
     /// <summary>

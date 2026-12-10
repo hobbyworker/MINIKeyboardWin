@@ -15,6 +15,12 @@
     <BrandIcon></BrandIcon>
     <BrandIconPng></BrandIconPng>
 
+    <!-- Optional: what your build adds from outside the repository — a project of its own (BrandExtraProject) and a file
+         compiled in place of src/MINIKeyboard/BrandComposition.cs that hands what it makes to the app (BrandComposition),
+         e.g. sections at the end of Settings. Left empty, the app is as it is here. -->
+    <BrandExtraProject></BrandExtraProject>
+    <BrandComposition></BrandComposition>
+
     <!-- Only for a Direct build (-p:Distribution=Direct): where the new versions are — a GitHub repository whose Releases
          hold Velopack's feed and packages (e.g. https://github.com/you/your-fork), or any other web address or folder
          that holds them. -->

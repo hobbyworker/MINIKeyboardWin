@@ -563,6 +563,82 @@ public class EditorTests
     }
 
     /// <summary>
+    /// A save the keyboard took tells the app — what a build that asks for a rating counts as a success. Nothing to save,
+    /// a save read back differently, one that couldn't be read back and one that failed tell nothing.
+    /// </summary>
+    [Fact]
+    public async Task ASaveTheKeyboardTookIsTold()
+    {
+        var told = 0;
+        await using var fixture = await Fixture.CreateAsync(
+            device => device.Identity = new KeyboardIdentity(6, 1, 10), () => told++);
+        await fixture.PlugAsync(K8840());
+        var editor = fixture.Editor;
+        var device = fixture.Device;
+        editor.Select(ControlRef.Key(1));
+
+        await editor.SaveAsync();
+        Assert.Equal(new Notice.NothingToSave(), editor.Notice);
+        Assert.Equal(0, told);
+
+        editor.AssignMedia(MediaChoice.Mute);
+        device.Actions = new() { [ControlId.Key(1)] = new KeyAction.Media(MediaKey.Mute) };
+        await editor.SaveAsync();
+        Assert.Equal(new Notice.Saved(), editor.Notice);
+        Assert.Equal(1, told);
+
+        editor.AssignMedia(MediaChoice.VolumeUp);
+        await editor.SaveAsync();
+        Assert.Equal(new Notice.SavedButDiffers(), editor.Notice);
+        Assert.Equal(1, told);
+
+        device.FailRead = new KeyboardDeviceError.NoReply();
+        await editor.SaveAsync();
+        Assert.Equal(new Notice.SavedUnchecked(), editor.Notice);
+        Assert.Equal(1, told);
+
+        device.FailWrite = new KeyboardDeviceError.WriteFailed(-7);
+        editor.AssignMedia(MediaChoice.Mute);
+        await editor.SaveAsync();
+        Assert.Equal(new Notice.WriteFailed(-7), editor.Notice);
+        Assert.Equal(1, told);
+    }
+
+    /// <summary>The simulator's saves are a try, not a success: they tell nothing.</summary>
+    [Fact]
+    public async Task TheSimulatorsSaveIsntTold()
+    {
+        var told = 0;
+        await using var fixture = await Fixture.CreateAsync(keyboardSaved: () => told++);
+        var editor = fixture.Editor;
+        editor.SelectSimulator("8890-3");
+        Assert.Equal("8890-3", editor.ActiveSimulatorId);
+        await fixture.PlugAsync(K8890());
+        editor.SetLightingMode(1);
+        await editor.SaveAsync();
+        Assert.Equal(new Notice.Saved(true), editor.Notice);
+        Assert.Equal(0, told);
+    }
+
+    /// <summary>A debug build's try counts the simulator's saves as a keyboard's — the same saves, nothing more.</summary>
+    [Fact]
+    public async Task ATryCountsTheSimulatorsSaves()
+    {
+        var told = 0;
+        await using var fixture = await Fixture.CreateAsync(keyboardSaved: () => told++, countsSimulatorSaves: true);
+        var editor = fixture.Editor;
+        editor.SelectSimulator("8890-3");
+        await fixture.PlugAsync(K8890());
+        await editor.SaveAsync();
+        Assert.Equal(new Notice.NothingToSave(), editor.Notice);
+        Assert.Equal(0, told);
+        editor.SetLightingMode(1);
+        await editor.SaveAsync();
+        Assert.Equal(new Notice.Saved(true), editor.Notice);
+        Assert.Equal(1, told);
+    }
+
+    /// <summary>
     /// A keyboard of a type the app wasn't tried with is said so once it is connected — in place of what the read on
     /// connecting said — and its information says so too.
     /// </summary>

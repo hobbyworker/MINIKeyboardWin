@@ -11,7 +11,7 @@
 
 <p align="center"><a href="https://mini-kb.hobbyworker.me/pl/">Strona</a> · <a href="https://hobbyworker.me/pl/projects/minikeyboard/">Blog</a> · <a href="mailto:support@hobbyworker.me">Kontakt</a></p>
 
-<p align="center"><a href="../README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ar.md">العربية</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.fr.md">Français</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.it.md">Italiano</a> · <a href="README.ja.md">日本語</a> · <b>Polski</b> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.pt-PT.md">Português (Portugal)</a> · <a href="README.ru.md">Русский</a> · <a href="README.th.md">ไทย</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a></p>
+<p align="center"><a href="../README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ar.md">العربية</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.es-419.md">Español (Latinoamérica)</a> · <a href="README.fr.md">Français</a> · <a href="README.hi.md">हिन्दी</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.it.md">Italiano</a> · <a href="README.ja.md">日本語</a> · <a href="README.nl.md">Nederlands</a> · <b>Polski</b> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.pt-PT.md">Português (Portugal)</a> · <a href="README.ru.md">Русский</a> · <a href="README.sv.md">Svenska</a> · <a href="README.th.md">ไทย</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a></p>
 
 Aplikacja na Windows, która zapisuje ustawienia klawiszy w małych klawiaturach makro USB. Takie klawiatury sprzedaje
 się w wielu wersjach: od modeli z jednym pokrętłem po modele z 21 klawiszami, z maksymalnie czterema pokrętłami. Dla
@@ -37,10 +37,10 @@ narzędzie przeznaczone dla tej klawiatury nie rysuje żadnego kształtu, więc 
 Dlatego to ty podajesz, ile ma klawiszy i pokręteł oraz ile klawiszy jest w rzędzie, a aplikacja rysuje je dokładnie
 tak, w równym układzie.
 
-Aplikacja jest dostępna w 18 językach — angielskim, koreańskim, japońskim, chińskim (uproszczonym i tradycyjnym),
-niemieckim, hiszpańskim (Hiszpania i Ameryka Łacińska), francuskim, włoskim, portugalskim (Brazylia i Portugalia),
-polskim, rosyjskim, indonezyjskim, wietnamskim, tajskim i arabskim — i używa języka systemu Windows (albo tego, który
-wybierzesz w Ustawieniach). W pozostałych językach wyświetla się po angielsku.
+Aplikacja jest dostępna w 22 językach — angielskim, koreańskim, japońskim, chińskim (uproszczonym i tradycyjnym),
+niemieckim, hiszpańskim (Hiszpania i Ameryka Łacińska), francuskim, włoskim, niderlandzkim, portugalskim (Brazylia i
+Portugalia), polskim, rosyjskim, szwedzkim, tureckim, indonezyjskim, wietnamskim, tajskim, hindi i arabskim — i używa
+języka systemu Windows (albo tego, który wybierzesz w Ustawieniach). W pozostałych językach wyświetla się po angielsku.
 
 Kod źródłowy w tym repozytorium jest objęty licencją MIT. Niektóre elementy rozpowszechnianej aplikacji — jej nazwa,
 ikona i linki — nie wchodzą w skład tego kodu. Ikona na górze jest pokazana wyłącznie poglądowo: nie obejmuje jej
@@ -49,7 +49,7 @@ kompilacjach zbudowanych z tego repozytorium.
 
 ## macOS, Windows, Linux i przeglądarka
 
-MINIKeyboard ma cztery wydania zbudowane według tych samych zasad — te same polecenia, te same 18 języków. Trzy aplikacje obsługują te same klawiatury, a wydanie webowe, działające w przeglądarce, wszystkie oprócz `1189:8890`.
+MINIKeyboard ma cztery wydania zbudowane według tych samych zasad — te same polecenia, te same 22 języki. Trzy aplikacje obsługują te same klawiatury, a wydanie webowe, działające w przeglądarce, wszystkie oprócz `1189:8890`.
 
 | Repozytorium | GitHub |
 |---|---|
@@ -132,7 +132,7 @@ klawiaturą. ⋯ ▸ **Dziennik urządzenia** (Ctrl+Alt+L) pokazuje wszystkie za
 5. **Zachowaj** (Ctrl+S) zapisuje zmiany. **Odczytaj** (Ctrl+R) pobiera bieżące ustawienia z klawiatury, która pozwala
    je odczytać.
 
-⋯ ▸ **Ustawienia** (Ctrl+,) pozwalają wybrać język interfejsu (jeden z 18 lub język systemu Windows) oraz tryb jasny
+⋯ ▸ **Ustawienia** (Ctrl+,) pozwalają wybrać język interfejsu (jeden z 22 lub język systemu Windows) oraz tryb jasny
 lub ciemny. W aplikacji ze strony Releases jest tam też **Aplikacja ▸ Sprawdzaj uaktualnienia automatycznie**. Na
 dole, w sekcji **Informacje**, są wersja, linki i **Dołączone oprogramowanie** — licencje oprogramowania dołączonego do
 aplikacji.

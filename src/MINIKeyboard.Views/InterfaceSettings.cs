@@ -68,11 +68,15 @@ public sealed class InterfaceSettings
         ("fr", "Français"),
         ("de", "Deutsch"),
         ("it", "Italiano"),
+        ("nl", "Nederlands"),
         ("pl", "Polski"),
         ("ru", "Русский"),
+        ("sv", "Svenska"),
+        ("tr", "Türkçe"),
         ("id", "Bahasa Indonesia"),
         ("vi", "Tiếng Việt"),
         ("th", "ไทย"),
+        ("hi", "हिन्दी"),
         ("ar", "العربية"),
     ];
 
