@@ -221,6 +221,40 @@ public sealed class SetLightingUseCase
         control.IsKey && control.Number >= 1 && control.Number <= keys ? control.Number - 1 : null;
 }
 
+/// <summary>
+/// Moves actions between controls of the shown layer, as dragging them does: the moves map each control to the control
+/// whose action it takes, every control taking one and giving one — two keys swapped, or keys moved together with
+/// those they cover filling the places they left. What the app doesn't know of a control moves as nothing, unless
+/// neither control is known. A control that ends up with the action it had is not changed.
+/// </summary>
+public sealed class RearrangeUseCase
+{
+    /// <param name="moves">Maps a control to the control it takes its action from.</param>
+    /// <param name="configuration">Changed in place.</param>
+    /// <param name="layer">The shown layer.</param>
+    /// <param name="capabilities">The keyboard's.</param>
+    public EditOutcome Execute(
+        IReadOnlyDictionary<ControlId, ControlId> moves, KeyboardConfiguration configuration, int layer,
+        KeyboardCapabilities capabilities)
+    {
+        var controls = moves.Keys.ToHashSet();
+        if (moves.Count == 0 || !controls.SetEquals(moves.Values) || !controls.All(capabilities.CanAddress))
+            return EditOutcome.Unsupported;
+        var before = configuration.Clone();
+        foreach (var (control, source) in moves)
+        {
+            if (control == source)
+                continue;
+            var current = before.Action(control, layer);
+            var moved = before.Action(source, layer) ?? (current is null ? null : KeyAction.Unassigned);
+            if (moved is null || moved == current)
+                continue;
+            configuration.Set(moved, control, layer);
+        }
+        return EditOutcome.Applied;
+    }
+}
+
 internal static class EditingRules
 {
     /// <summary>The key's presses and wait, or nothing when it has neither.</summary>

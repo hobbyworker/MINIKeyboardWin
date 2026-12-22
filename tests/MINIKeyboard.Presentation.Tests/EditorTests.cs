@@ -55,14 +55,15 @@ public class EditorTests
         Assert.False(editor.HasUnsavedChanges);
         Assert.Single(fixture.Device.Writes);
 
-        // The Windows tool's keys, in its arrangement: no F13–F24, non-US keys or Keypad Enter.
+        // The Windows tool's keys, in its arrangement — no non-US keys or Keypad Enter — and F13–F24, which report ID 3
+        // was seen to take.
         Assert.Equal(KeyArrangement.Alphabetical, editor.VendorKeyArrangement);
-        Assert.Empty(editor.MoreKeys);
+        Assert.Equal(12, editor.MoreKeys.Count);
         var off = editor.KeyBoard.Where(cap => !cap.IsEnabled).Select(cap => cap.Face);
         Assert.Equal([new BoardFace.Key(Key(0x58))], off);
         var groups = editor.KeyGroups;
-        Assert.Equal(12, groups.Single(group => group.Kind == KeyGroupKind.FunctionKeys).Keys.Count);
-        Assert.Equal(95, groups.Sum(group => group.Keys.Count));
+        Assert.Equal(24, groups.Single(group => group.Kind == KeyGroupKind.FunctionKeys).Keys.Count);
+        Assert.Equal(107, groups.Sum(group => group.Keys.Count));
         editor.Press(Key(0x58));
         Assert.Equal(new Notice.Unsupported(), editor.Notice);
         Assert.False(editor.HasUnsavedChanges);
@@ -141,6 +142,8 @@ public class EditorTests
         for (var press = 0; press < 6; press++)
             editor.Press(Key(A));
         Assert.Equal(new Notice.Full(5), editor.Notice);
+        Assert.Equal(21, editor.MediaChoices.Count);
+        editor.SetExtension(KeyExtension.MediaKeys, false, editor.KeyboardSettings[0].Id);
         Assert.Equal(
             [
                 MediaChoice.PlayPause, MediaChoice.PreviousTrack, MediaChoice.NextTrack, MediaChoice.Mute,
@@ -382,7 +385,7 @@ public class EditorTests
         Assert.True(editor.IsReady);
         Assert.True(editor.HasUnsavedChanges);
         editor.SelectKeyboard("b");
-        editor.ConfirmSwitch();
+        await editor.ConfirmSwitchAsync();
         Assert.Null(editor.PendingSwitch);
         Assert.Equal(["b"], fixture.Connection.Selected);
 
@@ -392,7 +395,7 @@ public class EditorTests
         Assert.Empty(fixture.Sources.Selected);
         Assert.Null(editor.ActiveSimulatorId);
         editor.SelectSimulator("8890-3");
-        editor.ConfirmSwitch();
+        await editor.ConfirmSwitchAsync();
         Assert.Null(editor.PendingSwitch);
         Assert.Equal("8890-3", editor.ActiveSimulatorId);
         var simulated = Assert.IsType<KeyboardSource.Simulated>(Assert.Single(fixture.Sources.Selected));
@@ -423,7 +426,7 @@ public class EditorTests
         editor.SelectSimulator("8890-3");
         Assert.Null(editor.PendingSwitch);
         Assert.Equal("8890-3", editor.ActiveSimulatorId);
-        editor.ConfirmSwitch();
+        await editor.ConfirmSwitchAsync();
         Assert.Single(fixture.Sources.Selected);
     }
 
@@ -492,7 +495,8 @@ public class EditorTests
         editor.Press(Key(A));
         var first = editor.NoticeSerial;
         editor.Select(ControlRef.Knob(1, KnobAction.Press));
-        editor.AssignMedia(MediaChoice.Calculator);
+        // Keypad Enter, which the 8890's vendor tool doesn't offer.
+        editor.Press(Key(0x58));
         Assert.Equal(new Notice.Unsupported(), editor.Notice);
         editor.ExpireNotice(first);
         Assert.Equal(new Notice.Unsupported(), editor.Notice);

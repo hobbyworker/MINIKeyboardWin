@@ -10,19 +10,31 @@ internal sealed class Inspector
 {
     private readonly EditorModel editor;
     private readonly StackPanel selected = new() { Spacing = 10 };
-    private readonly TextBlock placeholder = Ui.Text(T("Select a key or knob."), "DimTextStyle", wrap: true);
+    private readonly StackPanel placeholder = new() { Spacing = 6 };
+    private readonly StackPanel group = new() { Spacing = 6 };
+    private readonly TextBlock groupTitle = Ui.Text("", "SubtitleTextBlockStyle", wrap: true);
     private readonly TextBlock held = Ui.Text("", "AccentCaptionTextStyle", wrap: true);
     private readonly Button clearKey = new() { Content = T("Clear") };
     private readonly Button clearLayer = new() { Content = T("Clear Layer") };
     private readonly TextBlock unsaved = Ui.Text("", "CaptionDimTextStyle");
     private SelectionState? shown;
+    private int shownGroup;
     private bool built;
 
     public Inspector(EditorModel editor)
     {
         this.editor = editor;
+        placeholder.Children.Add(Ui.Text(T("Select a key or knob."), "DimTextStyle", wrap: true));
+        placeholder.Children.Add(Ui.Text(
+            T("Drag a key onto another to swap them. Drag from an empty spot to choose several."),
+            "CaptionDimTextStyle",
+            wrap: true));
+        group.Children.Add(groupTitle);
+        group.Children.Add(Ui.Text(
+            T("Drag one of them to move them all. Click a key to work on it alone."), "DimTextStyle", wrap: true));
         var top = new StackPanel { Spacing = 14 };
         top.Children.Add(placeholder);
+        top.Children.Add(group);
         top.Children.Add(selected);
         top.Children.Add(held);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -54,14 +66,17 @@ internal sealed class Inspector
     public void Refresh()
     {
         var state = editor.SelectionState;
-        if (!built || !Equals(shown, state))
+        var groupCount = state is null && editor.GroupCount > 1 ? editor.GroupCount : 0;
+        if (!built || !Equals(shown, state) || shownGroup != groupCount)
         {
             selected.Children.Clear();
-            placeholder.Visibility = state is null ? Visibility.Visible : Visibility.Collapsed;
+            placeholder.Visibility = state is null && groupCount == 0 ? Visibility.Visible : Visibility.Collapsed;
+            group.Visibility = groupCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+            groupTitle.Text = T("%lld keys and knobs chosen", groupCount);
             selected.Visibility = state is null ? Visibility.Collapsed : Visibility.Visible;
             if (state is not null)
                 Build(state);
-            (shown, built) = (state, true);
+            (shown, shownGroup, built) = (state, groupCount, true);
         }
         if (editor.HeldModifierText is { } text)
         {
@@ -73,7 +88,7 @@ internal sealed class Inspector
             held.Visibility = Visibility.Collapsed;
         }
         var ready = editor.IsReady;
-        clearKey.IsEnabled = ready && editor.SelectedControl is not null;
+        clearKey.IsEnabled = ready && (editor.SelectedControl is not null || editor.GroupCount > 1);
         clearLayer.IsEnabled = ready;
         // They clear what keys and knobs do, not their lights, so the lighting page goes without them.
         var buttons = editor.Tab == EditorTab.Lighting ? Visibility.Collapsed : Visibility.Visible;

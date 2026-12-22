@@ -220,6 +220,25 @@ public class UseCasesTests
             return Task.FromResult(new LayerRead(actions, unread, Outside));
         }
 
+        /// <summary>The formats a read is answered in.</summary>
+        public HashSet<RecordFormat> AnsweringFormats { get; set; } = [RecordFormat.Standard, RecordFormat.Legacy];
+
+        /// <summary>The formats asked whether the keyboard answers, in order.</summary>
+        public List<RecordFormat> Probes { get; } = [];
+
+        /// <summary>The records that come where only part of a read is answered.</summary>
+        public Dictionary<RecordFormat, int> PartialAnswers { get; set; } = [];
+
+        public Task<ReadAnswer> ReadAnswerAsync(RecordFormat format, CancellationToken cancellation = default)
+        {
+            Probes.Add(format);
+            if (FailRead is { } error and not KeyboardDeviceError.NoReply)
+                throw new KeyboardDeviceException(error);
+            if (PartialAnswers.TryGetValue(format, out var records))
+                return Task.FromResult(new ReadAnswer(records, false));
+            return Task.FromResult(AnsweringFormats.Contains(format) ? new ReadAnswer(24, true) : ReadAnswer.Nothing);
+        }
+
         public KeyAction? StoredForm(KeyAction action, RecordFormat format) => action;
 
         public Task<LayerLighting> ReadLightingAsync(int layer, CancellationToken cancellation = default)
@@ -278,6 +297,112 @@ public class UseCasesTests
         var identification = await new IdentifyKeyboardUseCase(device).ExecuteAsync(K884xKeyboard(), TestContext.Current.CancellationToken);
         Assert.Equal(new KeyboardIdentification(new CommandSet.Records(RecordFormat.Unidentified), null), identification);
         Assert.Equal(3, device.Asked);
+    }
+
+    private static async Task<(KeyboardIdentification Identification, List<RecordFormat> Probes)> IdentifyAsync(
+        KeyboardIdentity identity, RecordFormat[] answering, RecordFormatChoice chosen = RecordFormatChoice.Automatic,
+        Dictionary<RecordFormat, int>? partly = null)
+    {
+        var device = new FakeDevice { AnsweringFormats = [.. answering], PartialAnswers = partly ?? [] };
+        device.Identities.Enqueue(() => identity);
+        var options = new FakeOptions();
+        var model = new KeyboardModel.Identified(K884xKeyboard().Usb, identity);
+        options.Save(KeyboardOptions.Defaults(model) with { RecordFormat = chosen }, model);
+        var identification = await new IdentifyKeyboardUseCase(device, options: options)
+            .ExecuteAsync(K884xKeyboard(), TestContext.Current.CancellationToken);
+        return (identification, device.Probes);
+    }
+
+    [Fact]
+    public async Task AKnownTypeIsTalkedToByItsType()
+    {
+        var (identification, probes) = await IdentifyAsync(new KeyboardIdentity(6, 1, 10), []);
+        Assert.Equal(Standard, identification.Commands);
+        Assert.Equal(FormatSettlement.ByType, identification.Settlement);
+        Assert.Empty(probes);
+    }
+
+    /// <summary>The 1189:8840 that answers 77 but reads and writes legacy records.</summary>
+    [Fact]
+    public async Task AnUntriedTypeIsAskedInTheOtherFormatToo()
+    {
+        var (identification, probes) = await IdentifyAsync(new KeyboardIdentity(3, 1, 77), [RecordFormat.Legacy]);
+        Assert.Equal(Legacy, identification.Commands);
+        Assert.Equal(FormatSettlement.Answered, identification.Settlement);
+        Assert.Equal([RecordFormat.Standard, RecordFormat.Legacy], probes);
+        Assert.False(identification.FormatMayBeWrong);
+    }
+
+    [Fact]
+    public async Task AnUntriedTypeBelowTenIsAskedTheOtherWay()
+    {
+        var (identification, probes) = await IdentifyAsync(new KeyboardIdentity(3, 1, 5), [RecordFormat.Standard]);
+        Assert.Equal(Standard, identification.Commands);
+        Assert.Equal([RecordFormat.Legacy, RecordFormat.Standard], probes);
+    }
+
+    /// <summary>
+    /// A standard firmware answers 15 of the 24 records of a legacy read: asked that first, it is asked the other way too.
+    /// </summary>
+    [Fact]
+    public async Task APartAnswerDoesNotSettleTheFormat()
+    {
+        var (identification, probes) = await IdentifyAsync(
+            new KeyboardIdentity(3, 1, 5), [RecordFormat.Standard], partly: new() { [RecordFormat.Legacy] = 15 });
+        Assert.Equal(Standard, identification.Commands);
+        Assert.Equal(FormatSettlement.Answered, identification.Settlement);
+        Assert.Equal([RecordFormat.Legacy, RecordFormat.Standard], probes);
+    }
+
+    /// <summary>Answered in full, a format is settled without asking the other.</summary>
+    [Fact]
+    public async Task AWholeAnswerSettlesTheFormat()
+    {
+        var (identification, probes) = await IdentifyAsync(
+            new KeyboardIdentity(3, 1, 5), [RecordFormat.Standard, RecordFormat.Legacy]);
+        Assert.Equal(Legacy, identification.Commands);
+        Assert.Equal([RecordFormat.Legacy], probes);
+    }
+
+    /// <summary>
+    /// Answered in part both ways, the longer answer is taken, and the type's format when they are as long.
+    /// </summary>
+    [Fact]
+    public async Task TheLongerOfTwoPartAnswersIsTaken()
+    {
+        var identity = new KeyboardIdentity(3, 1, 5);
+        var (longer, probes) = await IdentifyAsync(
+            identity, [], partly: new() { [RecordFormat.Legacy] = 15, [RecordFormat.Standard] = 18 });
+        Assert.Equal(Standard, longer.Commands);
+        Assert.Equal(FormatSettlement.Answered, longer.Settlement);
+        Assert.Equal([RecordFormat.Legacy, RecordFormat.Standard], probes);
+        var (even, _) = await IdentifyAsync(
+            identity, [], partly: new() { [RecordFormat.Legacy] = 18, [RecordFormat.Standard] = 18 });
+        Assert.Equal(Legacy, even.Commands);
+        var (alone, _) = await IdentifyAsync(identity, [], partly: new() { [RecordFormat.Legacy] = 18 });
+        Assert.Equal(Legacy, alone.Commands);
+        Assert.Equal(FormatSettlement.Answered, alone.Settlement);
+    }
+
+    [Fact]
+    public async Task AnUntriedTypeThatAnswersNeitherKeepsItsTypesFormat()
+    {
+        var (identification, probes) = await IdentifyAsync(new KeyboardIdentity(3, 1, 77), []);
+        Assert.Equal(Standard, identification.Commands);
+        Assert.Equal(FormatSettlement.Unanswered, identification.Settlement);
+        Assert.True(identification.FormatMayBeWrong);
+        Assert.Equal([RecordFormat.Standard, RecordFormat.Legacy], probes);
+    }
+
+    [Fact]
+    public async Task TheUsersChoiceIsTaken()
+    {
+        var (identification, probes) = await IdentifyAsync(
+            new KeyboardIdentity(6, 1, 10), [RecordFormat.Standard], RecordFormatChoice.Legacy);
+        Assert.Equal(Legacy, identification.Commands);
+        Assert.Equal(FormatSettlement.Chosen, identification.Settlement);
+        Assert.True(identification.FormatMayBeWrong);
+        Assert.Empty(probes);
     }
 
     [Fact]
@@ -501,5 +626,161 @@ public class UseCasesTests
         saved = Assert.IsType<SaveOutcome.Saved>(await save.ExecuteAsync(configuration, capabilities, layout, cancellation));
         Assert.Equal(SaveCheck.Matched, saved.Check);
         Assert.False(saved.Configuration.HasUnsavedChanges);
+    }
+}
+
+internal sealed class FakeOptions : IKeyboardOptionsRepository
+{
+    public Dictionary<KeyboardModel, KeyboardOptions> Kept { get; } = [];
+
+    public List<KeyboardModel> Known { get; } = [];
+
+    public KeyboardOptions Options(KeyboardModel model) => Kept.GetValueOrDefault(model) ?? KeyboardOptions.Defaults(model);
+
+    public void Save(KeyboardOptions options, KeyboardModel model) => Kept[model] = options;
+
+    public IReadOnlyList<KeyboardModel> KnownModels() => Known;
+
+    public void Remember(KeyboardModel model)
+    {
+        if (!Known.Contains(model))
+            Known.Add(model);
+    }
+}
+
+public class RearrangeTests
+{
+    private static readonly ControlId Key1 = ControlId.Key(1);
+    private static readonly ControlId Key2 = ControlId.Key(2);
+    private static readonly KeyboardCapabilities Capabilities = new(new CommandSet.Records(RecordFormat.Standard));
+
+    [Fact]
+    public void TwoKeysTradeActions()
+    {
+        var configuration = new KeyboardConfiguration(3);
+        configuration.ApplyRead(
+            new Dictionary<ControlId, KeyAction> { [Key1] = new KeyAction.Media(MediaKey.Mute), [Key2] = new KeyAction.Media(MediaKey.PlayPause) },
+            1);
+        var outcome = new RearrangeUseCase().Execute(
+            new Dictionary<ControlId, ControlId> { [Key1] = Key2, [Key2] = Key1 }, configuration, 1, Capabilities);
+        Assert.Equal(EditOutcome.Applied, outcome);
+        Assert.Equal(new KeyAction.Media(MediaKey.PlayPause), configuration.Action(Key1, 1));
+        Assert.Equal(new KeyAction.Media(MediaKey.Mute), configuration.Action(Key2, 1));
+        Assert.True(configuration.IsChanged(Key1, 1) && configuration.IsChanged(Key2, 1));
+    }
+
+    [Fact]
+    public void WhatIsntKnownMovesAsNothing()
+    {
+        var configuration = new KeyboardConfiguration(1);
+        configuration.Set(new KeyAction.Media(MediaKey.Mute), Key1, 0);
+        new RearrangeUseCase().Execute(
+            new Dictionary<ControlId, ControlId> { [Key1] = Key2, [Key2] = Key1 }, configuration, 0, Capabilities);
+        Assert.Equal(KeyAction.Unassigned, configuration.Action(Key1, 0));
+        Assert.Equal(new KeyAction.Media(MediaKey.Mute), configuration.Action(Key2, 0));
+        // Two keys the app knows nothing of stay as they are.
+        var (key3, key4) = (ControlId.Key(3), ControlId.Key(4));
+        new RearrangeUseCase().Execute(
+            new Dictionary<ControlId, ControlId> { [key3] = key4, [key4] = key3 }, configuration, 0, Capabilities);
+        Assert.Null(configuration.Action(key3, 0));
+        Assert.False(configuration.IsChanged(key3, 0));
+    }
+
+    [Fact]
+    public void MovesMustGiveEveryControlOneAction()
+    {
+        var configuration = new KeyboardConfiguration(1);
+        Assert.Equal(
+            EditOutcome.Unsupported,
+            new RearrangeUseCase().Execute(new Dictionary<ControlId, ControlId> { [Key1] = Key2 }, configuration, 0, Capabilities));
+        // The 8890 has no knob press-and-turn.
+        var k8890 = new KeyboardCapabilities(new CommandSet.Packets(3));
+        var knob = ControlId.Knob(1, KnobPart.PressRotateLeft);
+        Assert.Equal(
+            EditOutcome.Unsupported,
+            new RearrangeUseCase().Execute(new Dictionary<ControlId, ControlId> { [Key1] = knob, [knob] = Key1 }, configuration, 0, k8890));
+    }
+}
+
+public class OptionTests
+{
+    private static readonly UsbIdentity K8890Usb = KeyboardFamilies.K8890Usb;
+
+    [Fact]
+    public void ModelsAreKeptByWhatTheKeyboardTells()
+    {
+        var usb = new UsbIdentity(0x1189, 0x8840);
+        KeyboardModel[] models =
+        [
+            new KeyboardModel.K8890(K8890Usb, 0),
+            new KeyboardModel.Identified(usb, new KeyboardIdentity(3, 1, 77)),
+            new KeyboardModel.Unidentified(usb),
+        ];
+        Assert.Equal(["1189:8890/r0", "1189:8840/3-1-77", "1189:8840"], models.Select(model => model.StorageKey));
+        Assert.Equal(models, models.Select(model => KeyboardModel.Parse(model.StorageKey)));
+        Assert.Null(KeyboardModel.Parse("nonsense"));
+        Assert.Null(KeyboardModel.Parse("1189:8840/r"));
+        Assert.Equal(
+            new KeyboardModel.Unidentified(usb),
+            KeyboardModel.Of(usb, new KeyboardIdentification(new CommandSet.Records(RecordFormat.Unidentified), null)));
+        Assert.False(new KeyboardModel.Unidentified(usb).HasOptions);
+    }
+
+    [Fact]
+    public void ModelsAreInTheSimulatorsOrder()
+    {
+        var usb = new UsbIdentity(0x1189, 0x8840);
+        KeyboardModel[] ordered =
+        [
+            new KeyboardModel.Identified(usb, new KeyboardIdentity(3, 1, 77)),
+            new KeyboardModel.Unidentified(usb),
+            new KeyboardModel.K8890(K8890Usb, 3),
+            new KeyboardModel.K8890(K8890Usb, 0),
+            new KeyboardModel.K8890(K8890Usb, 2),
+        ];
+        Assert.Equal(ordered, ordered.Reverse().Order());
+    }
+
+    [Fact]
+    public void The8890StartsWithWhatWasSeenToWork()
+    {
+        Assert.True(KeyboardOptions.Defaults(new KeyboardModel.K8890(K8890Usb, 3)).FunctionKeys);
+        Assert.False(KeyboardOptions.Defaults(new KeyboardModel.K8890(K8890Usb, 0)).FunctionKeys);
+        Assert.True(KeyboardOptions.Defaults(new KeyboardModel.K8890(K8890Usb, 3)).MediaKeys);
+        Assert.False(KeyboardOptions.Defaults(new KeyboardModel.K8890(K8890Usb, 2)).MediaKeys);
+        Assert.True(KeyboardOptions.Defaults(new KeyboardModel.K8890(K8890Usb, 2)).PreventsLightingKeyRepeat);
+    }
+
+    [Fact]
+    public void The8890sExtensionsOpenKeys()
+    {
+        var plain = new KeyboardCapabilities(new CommandSet.Packets(3));
+        Assert.False(plain.Takes(0x68));
+        Assert.Equal(MediaKey.Basic, plain.MediaKeys);
+        var opened = new KeyboardCapabilities(new CommandSet.Packets(3), [K8890Extension.FunctionKeys, K8890Extension.MediaKeys]);
+        Assert.True(opened.Takes(0x68) && opened.Takes(0x73) && !opened.Takes(0x74));
+        Assert.Equal(MediaKey.All, opened.MediaKeys);
+        // Report ID 0 has codes for six media keys only; a 884x keyboard takes no extension.
+        var zero = new KeyboardCapabilities(new CommandSet.Packets(0), [K8890Extension.FunctionKeys, K8890Extension.MediaKeys]);
+        Assert.True(zero.Takes(0x68));
+        Assert.Equal(MediaKey.Basic, zero.MediaKeys);
+        Assert.True(new KeyboardCapabilities(new CommandSet.Records(RecordFormat.Legacy), [K8890Extension.MediaKeys]).Extensions.IsEmpty);
+        var fromOptions = KeyboardCapabilities.Of(
+            new CommandSet.Packets(3), KeyboardOptions.Defaults(new KeyboardModel.K8890(K8890Usb, 3)) with { MediaKeys = false });
+        Assert.Equal([K8890Extension.FunctionKeys], fromOptions.Extensions);
+    }
+
+    [Fact]
+    public void KnownKeyboardsAreListedInOrderWithOptions()
+    {
+        var repository = new FakeOptions();
+        var usb = new UsbIdentity(0x1189, 0x8840);
+        var useCase = new KeyboardOptionsUseCase(repository);
+        useCase.Remember(new KeyboardModel.Unidentified(usb));
+        useCase.Remember(new KeyboardModel.K8890(K8890Usb, 0));
+        useCase.Remember(new KeyboardModel.Identified(usb, new KeyboardIdentity(3, 1, 77)));
+        Assert.Equal(
+            [new KeyboardModel.Identified(usb, new KeyboardIdentity(3, 1, 77)), new KeyboardModel.K8890(K8890Usb, 0)],
+            useCase.KnownModels());
     }
 }

@@ -47,6 +47,9 @@ internal sealed class Header
     private readonly FrameworkElement[] clickable;
     private int layerCount = -1;
 
+    /// <summary>Keyboard Information's communication line, while it is open.</summary>
+    private CommunicationRow? communication;
+
     public Header(EditorModel editor, AppInfo info)
     {
         this.editor = editor;
@@ -98,7 +101,12 @@ internal sealed class Header
             },
         };
         popup.Opening += (_, _) =>
-            popup.Content = editor.KeyboardInfo is { } info ? Flowing(KeyboardInfoView.Create(info)) : null;
+        {
+            var info = editor.KeyboardInfo;
+            communication = info?.Communication is { } state ? new CommunicationRow(editor, state) : null;
+            popup.Content = info is null ? null : Flowing(KeyboardInfoView.Create(info, communication?.Root));
+        };
+        popup.Closed += (_, _) => communication = null;
         Info.Flyout = popup;
 
         identify.Click += async (_, _) => await editor.IdentifyAsync();
@@ -352,6 +360,7 @@ internal sealed class Header
         layers.SelectedIndex = editor.Layer;
         layers.Control.IsEnabled = editor.IsReady;
         Show(Read, editor.ReadsBack);
+        communication?.Update(editor.KeyboardInfo?.Communication);
     }
 
     private static void Show(UIElement element, bool visible) =>
@@ -372,7 +381,8 @@ internal sealed class Header
 /// </summary>
 internal static class KeyboardInfoView
 {
-    public static UIElement Create(KeyboardInfo info)
+    /// <param name="communication">How the app talks to it — a 884x keyboard that answers — to change there.</param>
+    public static UIElement Create(KeyboardInfo info, FrameworkElement? communication = null)
     {
         var root = new StackPanel { Spacing = 12, MinWidth = 380, MaxWidth = 560 };
         root.Children.Add(Ui.Text(T("Keyboard Information"), "BodyStrongTextBlockStyle"));
@@ -439,6 +449,8 @@ internal static class KeyboardInfoView
         }
         Add(T("Configuration Channel"), Value(Names.ChannelText(info.Channel)));
         Add(T("Commands"), Value(Names.CommandsText(info.Commands)));
+        if (communication is not null)
+            Add(T("Communication"), communication);
         root.Children.Add(grid);
         return root;
     }

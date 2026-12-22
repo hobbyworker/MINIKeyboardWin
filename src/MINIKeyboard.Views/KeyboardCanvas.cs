@@ -1,6 +1,7 @@
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using MINIKeyboard.Presentation;
@@ -26,15 +27,32 @@ internal readonly record struct Placement(double Scale, double OriginX, double O
         OriginY + (rect.Y - Bounds.Y) * Scale,
         Math.Max(0, rect.Width * Scale),
         Math.Max(0, rect.Height * Scale));
+
+    /// <summary>Where a point of the element is in layout space.</summary>
+    public LayoutPoint Unplace(Point point) =>
+        new((point.X - OriginX) / Scale + Bounds.X, (point.Y - OriginY) / Scale + Bounds.Y);
+}
+
+/// <summary>Where a drag over the keyboard is.</summary>
+internal enum DragPhase
+{
+    Began,
+    Moved,
+    Ended,
+    Cancelled,
 }
 
 /// <summary>
 /// The connected keyboard as the view model draws it, turned the way it sits: a dark body, and a button for each key
-/// and knob action — drawn as its cap, showing its number and what it does.
+/// and knob action — drawn as its cap, showing its number and what it does. Dragging over it — from a key to move it,
+/// from an empty spot to draw a rectangle that chooses several — reports where, in layout space.
 /// </summary>
 internal sealed class KeyboardCanvas
 {
     private const double Margin = 14;
+
+    /// <summary>How far the pointer goes, pressed, before it drags rather than clicks.</summary>
+    private const double DragDistance = 4;
 
     private static readonly Color KeyTop = Gray(0.46);
     private static readonly Color KeyBottom = Gray(0.38);
@@ -67,9 +85,20 @@ internal sealed class KeyboardCanvas
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
         },
     };
+    private readonly Rectangle marquee = new()
+    {
+        StrokeThickness = 1,
+        IsHitTestVisible = false,
+        Visibility = Visibility.Collapsed,
+    };
     private readonly List<ControlView> views = [];
     private KeyboardDrawing? drawing;
     private bool simulated;
+    private Placement? placement;
+
+    /// <summary>Where the pointer went down, and which pointer, until it goes up.</summary>
+    private (Point At, uint Pointer)? press;
+    private bool dragging;
 
     public KeyboardCanvas()
     {
@@ -77,13 +106,86 @@ internal sealed class KeyboardCanvas
         Root.Children.Add(canvas);
         canvas.Children.Add(body);
         canvas.Children.Add(simulatorBadge);
+        canvas.Children.Add(marquee);
+        Canvas.SetZIndex(marquee, 2);
         Root.SizeChanged += (_, _) => Layout();
+        // The buttons take the presses; the drag is followed from here all the same.
+        Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(PointerPressed), true);
+        Root.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(PointerMoved), true);
+        Root.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(PointerReleased), true);
+        Root.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(PointerCaptureLost), true);
     }
 
     public Grid Root { get; }
 
     /// <summary>A key or knob action was clicked.</summary>
     public event Action<ControlRef>? Selected;
+
+    /// <summary>A drag over the keyboard began, went on, ended or was taken away — where, in layout space.</summary>
+    public event Action<DragPhase, LayoutPoint>? Dragged;
+
+    private void PointerPressed(object sender, PointerRoutedEventArgs args)
+    {
+        var point = args.GetCurrentPoint(Root);
+        if (drawing is null || !Root.IsHitTestVisible || !point.Properties.IsLeftButtonPressed)
+            return;
+        press = (point.Position, args.Pointer.PointerId);
+    }
+
+    private void PointerMoved(object sender, PointerRoutedEventArgs args)
+    {
+        if (press is not { } pressed || pressed.Pointer != args.Pointer.PointerId || placement is not { } place)
+            return;
+        var point = args.GetCurrentPoint(Root);
+        if (!point.Properties.IsLeftButtonPressed)
+        {
+            // Let go where the keyboard couldn't see it — in another window, after Alt+Tab.
+            press = null;
+            if (dragging)
+            {
+                dragging = false;
+                Root.ReleasePointerCapture(args.Pointer);
+                Dragged?.Invoke(DragPhase.Cancelled, default);
+            }
+            return;
+        }
+        var position = point.Position;
+        if (!dragging)
+        {
+            if (Math.Abs(position.X - pressed.At.X) < DragDistance && Math.Abs(position.Y - pressed.At.Y) < DragDistance)
+                return;
+            // From here it is a drag: the button pressed loses the pointer, and with it the click.
+            dragging = true;
+            Root.CapturePointer(args.Pointer);
+            Dragged?.Invoke(DragPhase.Began, place.Unplace(pressed.At));
+        }
+        Dragged?.Invoke(DragPhase.Moved, place.Unplace(position));
+        args.Handled = true;
+    }
+
+    private void PointerReleased(object sender, PointerRoutedEventArgs args)
+    {
+        if (press is not { } pressed || pressed.Pointer != args.Pointer.PointerId)
+            return;
+        press = null;
+        if (!dragging)
+            return;
+        dragging = false;
+        Root.ReleasePointerCapture(args.Pointer);
+        if (placement is { } place)
+            Dragged?.Invoke(DragPhase.Ended, place.Unplace(args.GetCurrentPoint(Root).Position));
+        args.Handled = true;
+    }
+
+    /// <summary>The system took the pointer away — not a button losing it to the drag.</summary>
+    private void PointerCaptureLost(object sender, PointerRoutedEventArgs args)
+    {
+        if (!dragging || !ReferenceEquals(args.OriginalSource, Root))
+            return;
+        dragging = false;
+        press = null;
+        Dragged?.Invoke(DragPhase.Cancelled, default);
+    }
 
     /// <summary>Draws <paramref name="next"/>; the buttons are made again only when the controls are others.</summary>
     public void SetDrawing(KeyboardDrawing? next)
@@ -105,7 +207,12 @@ internal sealed class KeyboardCanvas
             {
                 var view = new ControlView(control);
                 var target = control.Control;
-                view.Button.Click += (_, _) => Selected?.Invoke(target);
+                // A drag ends over what it drags, drawn under the pointer: that release is the drag's, not a click.
+                view.Button.Click += (_, _) =>
+                {
+                    if (!dragging)
+                        Selected?.Invoke(target);
+                };
                 views.Add(view);
                 canvas.Children.Add(view.Button);
             }
@@ -117,6 +224,12 @@ internal sealed class KeyboardCanvas
         }
         drawing = next;
         body.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
+        if (next is null && dragging)
+        {
+            dragging = false;
+            press = null;
+            Root.ReleasePointerCaptures();
+        }
         ShowSimulated();
     }
 
@@ -142,6 +255,7 @@ internal sealed class KeyboardCanvas
         if (drawing is null || Root.ActualWidth <= 0 || Root.ActualHeight <= 0)
             return;
         var placement = Placement.Fit(drawing.Bounds, Root.ActualWidth, Root.ActualHeight, Margin);
+        this.placement = placement;
         var frame = placement.Place(drawing.Frame);
         Place(body, frame);
         body.CornerRadius = new CornerRadius(24 * placement.Scale);
@@ -152,8 +266,23 @@ internal sealed class KeyboardCanvas
             Canvas.SetLeft(simulatorBadge, Math.Round(frame.X + (frame.Width - size.Width) / 2));
             Canvas.SetTop(simulatorBadge, Math.Round(frame.Y - size.Height / 2));
         }
+        var offset = drawing.DragOffset is { } moved
+            ? new Point(moved.X * placement.Scale, moved.Y * placement.Scale)
+            : default;
         foreach (var view in views)
-            view.Layout(placement);
+            view.Layout(placement, offset);
+        if (drawing.Marquee is { } area)
+        {
+            var accent = Accent;
+            marquee.Fill = new SolidColorBrush(Color.FromArgb(38, accent.R, accent.G, accent.B));
+            marquee.Stroke = new SolidColorBrush(accent);
+            Place(marquee, placement.Place(area));
+            marquee.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            marquee.Visibility = Visibility.Collapsed;
+        }
     }
 
     private static void Place(FrameworkElement element, Rect rect)
@@ -215,6 +344,16 @@ internal sealed class KeyboardCanvas
             VerticalAlignment = VerticalAlignment.Top,
             IsHitTestVisible = false,
         };
+
+        /// <summary>Where a control dragged would land: a dashed outline.</summary>
+        private readonly Rectangle dropMark = new()
+        {
+            StrokeThickness = 3,
+            StrokeDashArray = [2, 1.3],
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+        };
+        private readonly TranslateTransform shift = new();
         private ControlDrawing control;
 
         public ControlView(ControlDrawing control)
@@ -264,7 +403,13 @@ internal sealed class KeyboardCanvas
                     break;
             }
             content.Children.Add(changed);
-            Button = new Button { Content = content, Style = Styles.Get("CanvasControlButtonStyle") };
+            content.Children.Add(dropMark);
+            Button = new Button
+            {
+                Content = content,
+                Style = Styles.Get("CanvasControlButtonStyle"),
+                RenderTransform = shift,
+            };
         }
 
         public Button Button { get; }
@@ -292,7 +437,7 @@ internal sealed class KeyboardCanvas
             changed.Visibility = next.IsChanged ? Visibility.Visible : Visibility.Collapsed;
             Color outline;
             double width;
-            if (next.IsSelected)
+            if (next.IsSelected || next.IsGrouped)
                 (outline, width) = (Accent, 3);
             else if (!isKey && next.Caption.IsAssigned)
                 (outline, width) = (Assigned, 1.5);
@@ -300,6 +445,11 @@ internal sealed class KeyboardCanvas
                 (outline, width) = (Outline, isKey ? 1 : 1.5);
             face.BorderBrush = new SolidColorBrush(outline);
             face.BorderThickness = new Thickness(width);
+            dropMark.Stroke = new SolidColorBrush(Accent);
+            dropMark.Visibility = next.IsDropTarget ? Visibility.Visible : Visibility.Collapsed;
+            // What is dragged follows the pointer, above the rest.
+            Button.Opacity = next.IsDragged ? 0.85 : 1;
+            Canvas.SetZIndex(Button, next.IsDragged ? 1 : 0);
             if (isKey)
             {
                 var (top, bottom) = next.LedColor is { } led
@@ -322,16 +472,21 @@ internal sealed class KeyboardCanvas
             }
         }
 
-        public void Layout(Placement placement)
+        /// <param name="placement">Where the drawing lands.</param>
+        /// <param name="dragOffset">How far a dragged control is drawn from its place, in the element's space.</param>
+        public void Layout(Placement placement, Point dragOffset)
         {
             var rect = placement.Place(control.Rect);
             Place(Button, rect);
+            (shift.X, shift.Y) = control.IsDragged ? (dragOffset.X, dragOffset.Y) : (0, 0);
             var scale = placement.Scale;
             if (isKey)
             {
                 var radius = 10 * scale;
                 face.CornerRadius = new CornerRadius(radius);
                 Button.CornerRadius = new CornerRadius(radius);
+                dropMark.RadiusX = radius;
+                dropMark.RadiusY = radius;
                 number!.FontSize = Math.Max(9, 15 * scale);
                 number.Margin = new Thickness(6 * scale + 2, 4 * scale + 1, 0, 0);
                 caption!.FontSize = Math.Max(8, 13 * scale);
@@ -344,6 +499,8 @@ internal sealed class KeyboardCanvas
                 var size = Math.Min(rect.Width, rect.Height);
                 face.CornerRadius = new CornerRadius(size / 2);
                 Button.CornerRadius = new CornerRadius(size / 2);
+                dropMark.RadiusX = size / 2;
+                dropMark.RadiusY = size / 2;
                 if (icon is FontIcon glyph)
                 {
                     glyph.FontSize = Math.Max(10, size * 0.38);

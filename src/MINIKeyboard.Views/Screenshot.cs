@@ -151,6 +151,10 @@ public static partial class Screenshot
             case "info":
                 main.ShowKeyboardInfo();
                 return true;
+            // Type on Keyboard, on.
+            case "typing":
+                editor.SetTypingKeys(true);
+                return true;
             case "appearance":
                 Appearance? appearance = argument switch
                 {

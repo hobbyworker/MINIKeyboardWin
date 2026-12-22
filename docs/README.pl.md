@@ -77,7 +77,8 @@ potrzebne. Aby odinstalować aplikację, otwórz w systemie Windows Ustawienia �
 - Windows 10 w wersji 2004 lub nowszej albo Windows 11, na x64 lub ARM64
 - Nie są potrzebne żadne sterowniki ani uprawnienia: oba rodzaje klawiatur są otwierane jako urządzenia HID.
   - Klawiatura `1189:8890` jest zapisywana przez swój interfejs konfiguracyjny (interfejs USB 1), tak jak robi to
-    narzędzie producenta. Aplikacja nigdy nie odczytuje tego, co piszesz.
+    narzędzie producenta. Aplikacja nigdy nie odczytuje tego, co piszesz. Jedynym wyjątkiem jest funkcja **Pisz na
+    klawiaturze**, gdy jest włączona.
   - Pozostałe klawiatury są zapisywane przez ich pierwszy interfejs USB, tak jak robi to aplikacja producenta. W tym
     czasie klawiatura nadal normalnie pisze.
 
@@ -119,12 +120,19 @@ klawiaturą. ⋯ ▸ **Dziennik urządzenia** (Ctrl+Alt+L) pokazuje wszystkie za
    aplikacji producenta, a dla `1189:8890` liczbę klawiszy, klawiszy w rzędzie i pokręteł — oraz to, jak leży przed
    tobą. Aplikacja zapamiętuje oba ustawienia dla danego ID USB. Później zmienisz je poleceniami **Kształt…** i
    **Obróć** (Ctrl+T). Klawiaturę, która podała swój kształt, można tylko obracać.
-3. Wybierz warstwę, a potem na rysunku klawiatury klawisz lub akcję pokrętła.
+3. Wybierz warstwę, a potem na rysunku klawiatury klawisz lub akcję pokrętła. Przeciągnij klawisz lub akcję pokrętła na
+   inną, aby zamienić je miejscami. Przeciągnij z pustego miejsca, aby wybrać kilka, a potem przeciągnij jedną z nich,
+   aby przenieść wszystkie.
 4. Przypisz akcję:
    - **Klawisze** — przytrzymaj modyfikatory (Ctrl, Alt, Shift, Win oraz te po prawej stronie) i klikaj klawisze;
      każde kliknięcie dodaje jedno naciśnięcie. **Tylko modyfikatory** zmienia klawisz w klawisz modyfikujący.
      **QWERTY** rozmieszcza klawisze jak na pełnowymiarowej klawiaturze, a **ABC** — w grupach. Kliknąć można tylko
      klawisze, które klawiatura obsługuje.
+   - **Pisz na klawiaturze**, obok **QWERTY** i **ABC** — naciskaj klawisze na własnej klawiaturze, zamiast je klikać.
+     Przytrzymane modyfikatory też są dodawane, a same modyfikatory zmieniają klawisz w klawisz modyfikujący. Gdy ta
+     funkcja jest włączona, skróty trafiają do klawisza, a nie do aplikacji. Dotyczy to też Win, Alt+Tab i innych,
+     które Windows zachowuje dla siebie, oprócz Ctrl+Alt+Del i Win+L. Gdy działa czytnik ekranu, pozostają one przy
+     Windows.
    - **Multimedia**, **Mysz** — zastępują to, co robił klawisz.
    - **LED** — podświetlenie warstwy; w nowszym oprogramowaniu sprzętowym wybierz jeden z klawiszy 1–16, aby nadać mu
      kolor.
@@ -137,11 +145,24 @@ lub ciemny. W aplikacji ze strony Releases jest tam też **Aplikacja ▸ Sprawdz
 dole, w sekcji **Informacje**, są wersja, linki i **Dołączone oprogramowanie** — licencje oprogramowania dołączonego do
 aplikacji.
 
-Opcja **Zapobiegaj powtarzaniu klawiszy po zmianie podświetlenia** (**Ustawienia ▸ Obejścia błędów oprogramowania
-układowego**) jest domyślnie włączona. Oprogramowanie układowe `1189:8890` po zachowaniu podświetlenia bez końca
-powtarza pierwszy znak klawisza (oprogramowanie producenta działa tak samo), dlatego aplikacja po podświetleniu wysyła
-jeszcze jedno polecenie zapisu, bez żadnego klawisza. Gdy opcja jest wyłączona, aplikacja wysyła tylko to, co
-oprogramowanie producenta. Ta klawiatura zapomina też podświetlenie po odłączeniu.
+**Ustawienia ▸ Klawiatury** zawiera opcje każdej podłączonej kiedyś klawiatury. Klawiatury, które podają to samo, mają
+je wspólne.
+
+Opcja **Zapobiegaj powtarzaniu klawiszy po zmianie podświetlenia** (**Ustawienia ▸ Klawiatury ▸ Obejścia błędów
+oprogramowania układowego**) jest domyślnie włączona. Oprogramowanie układowe `1189:8890` po zachowaniu podświetlenia
+bez końca powtarza pierwszy znak klawisza (oprogramowanie producenta działa tak samo), dlatego aplikacja po
+podświetleniu wysyła jeszcze jedno polecenie zapisu, bez żadnego klawisza. Gdy opcja jest wyłączona, aplikacja wysyła
+tylko to, co oprogramowanie producenta. Ta klawiatura zapomina też podświetlenie po odłączeniu.
+
+W przypadku `1189:8890` opcje **F13–F24** i **Więcej klawiszy multimedialnych** dodają klawisze, których oprogramowanie
+producenta nie oferuje. Przetestowano je na klawiaturze z ID raportu 3 i tam są od początku włączone. Przy ID raportu 0
+lub 2 klawiszy F13–F24 nie przetestowano i na początku są wyłączone, a pozostałych klawiszy multimedialnych nie można
+dodać.
+
+W przypadku klawiatury, która podaje swój typ, **Komunikacja** określa, jak aplikacja się z nią porozumiewa.
+**Automatycznie** kieruje się podanym typem, a klawiaturę typu jeszcze nieprzetestowanego pyta na oba sposoby;
+**Starszy** i **Standardowy** ustalają jeden z nich. Jeśli klawisze nie są poprawnie odczytywane lub zapisywane,
+wypróbuj inną opcję. Znajdziesz to też w oknie **Informacje o klawiaturze** (ⓘ).
 
 ## Struktura
 
@@ -173,7 +194,7 @@ Zero ostrzeżeń to standard. Ostrzeżenia się poprawia, a nie wyłącza.
   aplikacja pokazuje tylko to, co w niej ustawiono.
 - Naraz otwarta jest jedna klawiatura. Jeśli podłączonych jest kilka, przycisk obok stanu połączenia wybiera którą;
   aplikacja otwiera ostatnio wybraną, a jeśli takiej nie ma, pierwszą znalezioną — w pierwszej kolejności `1189:8890`.
-- Nie ma akcji ruchu myszy ani przeciągania.
+- Klawisz nie może przesuwać myszy ani przeciągać.
 
 ## Licencja
 

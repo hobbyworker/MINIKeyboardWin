@@ -104,31 +104,51 @@ public abstract record SimulatedKind
 /// A keyboard the simulator plays: its USB ID, the commands it takes and, for a 884x keyboard that answers, what it
 /// says about itself.
 /// </summary>
-public sealed record SimulatedModel(UsbIdentity Usb, SimulatedKind Kind)
+/// <param name="Firmware">
+/// The records a keyboard that answers identification reads and writes in, when its type says otherwise — a legacy
+/// firmware that answers 77. A legacy firmware answers no read in the standard format, a standard one part of a legacy
+/// read.
+/// </param>
+public sealed record SimulatedModel(UsbIdentity Usb, SimulatedKind Kind, RecordFormat? Firmware = null)
 {
     public string Id => Kind switch
     {
         SimulatedKind.K8890 k8890 => $"8890-{k8890.ReportId}",
         SimulatedKind.Identified { Identity: var identity } =>
-            $"{Usb}-{identity.KeyCount}-{identity.KnobCount}-{identity.Kind}",
+            $"{Usb}-{identity.KeyCount}-{identity.KnobCount}-{identity.Kind}" + Firmware switch
+            {
+                Domain.RecordFormat.Legacy => "-legacy",
+                Domain.RecordFormat.Standard => "-standard",
+                _ => "",
+            },
         _ => $"{Usb}-unidentified",
     };
+
+    /// <summary>The records it takes, for a keyboard that answers identification.</summary>
+    public RecordFormat? RecordFormat => Kind is SimulatedKind.Identified { Identity: var identity }
+        ? Firmware ?? identity.RecordFormat
+        : null;
 
     public KeyboardFamily Family => KeyboardFamilies.Of(Usb) ?? KeyboardFamily.K884x;
 
     /// <summary>
-    /// The 8890 on each report ID, then every layout a 884x keyboard can be identified as on each format, then a 884x
-    /// keyboard that doesn't answer.
+    /// The 8890 on each report ID, then every layout a 884x keyboard can be identified as on each format, a keyboard
+    /// whose type points at the wrong format, then a 884x keyboard that doesn't answer.
     /// </summary>
     public static IReadOnlyList<SimulatedModel> All()
     {
         var models = new List<SimulatedModel>();
         foreach (byte reportId in new byte[] { 3, 0, 2 })
             models.Add(new SimulatedModel(KeyboardFamilies.K8890Usb, new SimulatedKind.K8890(reportId)));
-        foreach (var format in new[] { RecordFormat.Standard, RecordFormat.Legacy })
+        foreach (var format in new[] { Domain.RecordFormat.Standard, Domain.RecordFormat.Legacy })
         {
             models.AddRange(KeyboardLayout.All.Select(layout => IdentifiedAs(layout, format)).OfType<SimulatedModel>());
         }
+        // A 1189:8840 of three keys and a knob that answers type 77 but reads and writes legacy records.
+        models.Add(new SimulatedModel(
+            new UsbIdentity(0x1189, 0x8840),
+            new SimulatedKind.Identified(new KeyboardIdentity(3, 1, 77)),
+            Domain.RecordFormat.Legacy));
         models.Add(new SimulatedModel(new UsbIdentity(0x1189, 0x8840), new SimulatedKind.Unidentified()));
         return models;
     }
@@ -140,7 +160,7 @@ public sealed record SimulatedModel(UsbIdentity Usb, SimulatedKind Kind)
     /// </summary>
     public static SimulatedModel? IdentifiedAs(KeyboardLayout layout, RecordFormat format)
     {
-        (byte Kind, ushort ProductId)[] candidates = format == RecordFormat.Standard
+        (byte Kind, ushort ProductId)[] candidates = format == Domain.RecordFormat.Standard
             ? [(10, 0x8840), (10, 0x8850), (10, 0x8851)]
             : [(0, 0x8840), (0, 0x8850), (0, 0x8851), (1, 0x8840)];
         if (layout.KeyCount > byte.MaxValue || layout.KnobCount > byte.MaxValue)

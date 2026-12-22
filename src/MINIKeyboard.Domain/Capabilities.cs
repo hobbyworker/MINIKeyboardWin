@@ -26,10 +26,37 @@ public enum ReadSupport
     OnConnect,
 }
 
-/// <summary>What a connected keyboard can hold and do, from the commands it takes.</summary>
-public sealed record KeyboardCapabilities(CommandSet Commands)
+/// <summary>
+/// What a connected keyboard can hold and do, from the commands it takes — and on the 1189:8890, what the user opened
+/// beyond its vendor tool (<see cref="K8890Extension"/>).
+/// </summary>
+public sealed record KeyboardCapabilities
 {
     private static readonly CommandSet StandardRecords = new CommandSet.Records(RecordFormat.Standard);
+
+    public KeyboardCapabilities(CommandSet commands, IEnumerable<K8890Extension>? extensions = null)
+    {
+        Commands = commands;
+        Extensions = commands is CommandSet.Packets { ReportId: var reportId }
+            ? [.. (extensions ?? []).Distinct().Where(extension => extension.Availability(reportId) != ExtensionAvailability.Unavailable)
+                .Order()]
+            : [];
+    }
+
+    /// <summary>With <paramref name="options"/> the keyboard's: the extensions it turns on.</summary>
+    public static KeyboardCapabilities Of(CommandSet commands, KeyboardOptions? options) =>
+        new(commands, K8890Extensions.All.Where(extension => options?.IsOn(extension) ?? false));
+
+    public CommandSet Commands { get; }
+
+    /// <summary>
+    /// The 1189:8890's extensions turned on; nothing on other keyboards, and an extension its report ID can't take
+    /// stays off.
+    /// </summary>
+    public EquatableArray<K8890Extension> Extensions { get; }
+
+    /// <summary>F13–F24.</summary>
+    private static bool IsFunctionKey(byte key) => key is >= 0x68 and <= 0x73;
 
     /// <summary>The 8890 with report ID 0 takes no layer command; every other keyboard has three layers.</summary>
     public int LayerCount => Commands is CommandSet.Packets { ReportId: 0 } ? 1 : 3;
@@ -59,13 +86,14 @@ public sealed record KeyboardCapabilities(CommandSet Commands)
     /// <summary>
     /// Whether the keyboard is given <paramref name="key"/>, a usage on the HID keyboard page — the keys its vendor tool
     /// offers. The Windows tool for the 8890 has 95: A (0x04) to Keypad . (0x63) and Menu (0x65), without the two
-    /// non-US keys (0x32, 0x64) or Keypad Enter (0x58). The cross-platform app has every usage from 0x04 to 0x65, and
-    /// F13–F24 (0x68–0x73).
+    /// non-US keys (0x32, 0x64) or Keypad Enter (0x58) — and F13–F24 when the user opens them. The cross-platform app
+    /// has every usage from 0x04 to 0x65, and F13–F24 (0x68–0x73).
     /// </summary>
     public bool Takes(byte key) => Commands switch
     {
-        CommandSet.Packets => key is >= 0x04 and <= 0x63 and not 0x32 and not 0x58 || key == 0x65,
-        _ => key is >= 0x04 and <= 0x65 or >= 0x68 and <= 0x73,
+        CommandSet.Packets => key is >= 0x04 and <= 0x63 and not 0x32 and not 0x58 || key == 0x65
+            || Extensions.Contains(K8890Extension.FunctionKeys) && IsFunctionKey(key),
+        _ => key is >= 0x04 and <= 0x65 || IsFunctionKey(key),
     };
 
     /// <summary>Whether the keyboard is given every key <paramref name="macro"/> presses.</summary>
@@ -78,8 +106,13 @@ public sealed record KeyboardCapabilities(CommandSet Commands)
         _ => DelaySupport.Unavailable,
     };
 
-    /// <summary>Report ID 3 takes any consumer usage, but the Windows tool offers its six on every report ID.</summary>
-    public EquatableArray<MediaKey> MediaKeys => Commands is CommandSet.Packets ? MediaKey.Basic : MediaKey.All;
+    /// <summary>
+    /// Report ID 3 takes any consumer usage, but the Windows tool offers its six on every report ID — the rest only when
+    /// the user opens them.
+    /// </summary>
+    public EquatableArray<MediaKey> MediaKeys => Commands is CommandSet.Packets && !Extensions.Contains(K8890Extension.MediaKeys)
+        ? MediaKey.Basic
+        : MediaKey.All;
 
     public LightingSupport Lighting => Commands switch
     {

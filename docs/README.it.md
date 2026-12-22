@@ -75,8 +75,8 @@ rimuovere l’app, usa Impostazioni ▸ App ▸ App installate di Windows.
 
 - Windows 10 versione 2004 o successive, oppure Windows 11, su x64 o ARM64
 - Nessun driver e nessuna autorizzazione: entrambi i tipi vengono aperti come dispositivi HID.
-  - Sulla `1189:8890` si scrive tramite la sua interfaccia di configurazione (interfaccia USB 1), come fa lo
-    strumento del produttore. L’app non legge mai ciò che digiti.
+  - Sulla `1189:8890` si scrive tramite la sua interfaccia di configurazione (interfaccia USB 1), come fa lo strumento del produttore. L’app non legge mai
+    ciò che digiti. L’unica eccezione è **Digita sulla tastiera**, finché è attivo.
   - Le altre tastiere vengono scritte tramite la loro prima interfaccia USB, come fa l’app del produttore. Nel
     frattempo la tastiera continua a digitare normalmente.
 
@@ -118,12 +118,17 @@ ogni risposta.
    del produttore oppure, per la `1189:8890`, il numero di tasti, di tasti per riga e di manopole – e come è
    posizionata davanti a te. L’app ricorda entrambe le cose per quell’ID USB. In seguito le cambi con **Forma…** e
    **Ruota** (Ctrl+T); una tastiera che ha indicato la propria forma si può solo ruotare.
-3. Scegli un livello, poi il tasto o l’azione della manopola sulla tastiera.
+3. Scegli un livello, poi il tasto o l’azione della manopola sulla tastiera. Trascina un tasto o un’azione di una manopola su un altro per scambiarli.
+   Trascina da uno spazio vuoto per selezionarne diversi, poi trascinane uno per spostarli tutti.
 4. Assegna un’azione:
    - **Tasti** – tieni premuti i modificatori (Ctrl, Alt, Shift, Win e quelli a destra), poi fai clic sui tasti;
      ogni clic aggiunge una pressione. **Solo modificatori** trasforma il tasto in un tasto modificatore. **QWERTY**
      dispone i tasti come su una tastiera completa, **ABC** per gruppi; si può fare clic solo sui tasti che la
      tastiera accetta.
+   - **Digita sulla tastiera**, accanto a **QWERTY** e **ABC** – premi i tasti sulla tua tastiera invece di farci clic. I modificatori tenuti premuti
+     vengono inclusi e, se premi solo modificatori, il tasto diventa un tasto modificatore. Finché è attivo, le abbreviazioni vanno al tasto, non all’app.
+     Vale anche per Win, Alt+Tab e gli altri tasti che Windows tiene per sé, tranne Ctrl+Alt+Del e Win+L. Mentre è in uso un lettore di schermo, restano a
+     Windows.
    - **Multimedia**, **Mouse** – sostituiscono ciò che faceva il tasto.
    - **LED** – l’illuminazione del livello; con il firmware più recente, seleziona uno dei tasti 1–16 per assegnargli
      un colore.
@@ -136,11 +141,20 @@ l’aspetto chiaro o scuro. Nell’app scaricata dalla pagina Releases lì trovi
 **App ▸ Cerca aggiornamenti automaticamente**. In **Informazioni**, in fondo, trovi la versione, i link e **Software incluso**, cioè le licenze del software
 fornito con l’app.
 
-In **Impostazioni ▸ Soluzioni per i bug del firmware**, **Evita la ripetizione dei tasti dopo aver cambiato
-l’illuminazione** è attivo per impostazione predefinita. Dopo il salvataggio dell’illuminazione, il firmware della
-`1189:8890` ripete all’infinito il primo carattere di un tasto (il software del produttore fa lo stesso), quindi l’app
-invia un ulteriore comando di salvataggio, senza tasti, dopo l’illuminazione. Se lo disattivi, l’app invia solo ciò
-che invia il software del produttore. Questa tastiera, inoltre, dimentica l’illuminazione quando la scolleghi.
+**Impostazioni ▸ Tastiere** contiene le opzioni di ogni tastiera che hai collegato. Le tastiere che indicano le stesse cose le condividono.
+
+In **Impostazioni ▸ Tastiere ▸ Soluzioni per i bug del firmware**, **Evita la ripetizione dei tasti dopo aver cambiato l’illuminazione** è attivo per
+impostazione predefinita. Dopo il salvataggio dell’illuminazione, il firmware della `1189:8890` ripete all’infinito il primo carattere di un tasto (il
+software del produttore fa lo stesso), quindi l’app invia un ulteriore comando di salvataggio, senza tasti, dopo l’illuminazione. Se lo disattivi, l’app
+invia solo ciò che invia il software del produttore. Questa tastiera, inoltre, dimentica l’illuminazione quando la scolleghi.
+
+Per la `1189:8890`, **F13–F24** e **Altri tasti multimediali** aggiungono tasti che il software del produttore non offre. Sono stati provati su una tastiera
+con ID report 3, dove sono attivi fin dall’inizio. Con ID report 0 o 2, F13–F24 non sono stati provati e all’inizio sono disattivati, mentre gli altri tasti
+multimediali non si possono aggiungere.
+
+Per una tastiera che indica il proprio tipo, **Comunicazione** stabilisce come l’app le parla. **Automatico** segue il tipo indicato e interroga in entrambi
+i modi un tipo non ancora provato; **Precedente** e **Standard** ne fissano uno. Se i tasti non vengono letti o salvati correttamente, prova un’altra
+opzione. Si trova anche in **Informazioni sulla tastiera** (ⓘ).
 
 ## Struttura
 
@@ -172,7 +186,7 @@ Zero avvisi è il requisito. Gli avvisi si correggono, non si disattivano.
   vede solo ciò che è stato impostato nell’app.
 - Una tastiera aperta alla volta. Se ne sono collegate diverse, il pulsante accanto allo stato della connessione
   sceglie quale; l’app apre quella scelta l’ultima volta, altrimenti la prima che trova – prima una `1189:8890`.
-- Lo spostamento del mouse e il trascinamento non sono disponibili.
+- Un tasto non può spostare il mouse né trascinare.
 
 ## Licenza
 

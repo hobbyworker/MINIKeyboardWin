@@ -4,6 +4,14 @@ namespace MINIKeyboard.Domain;
 /// <param name="Layer">From 0.</param>
 public readonly record struct LayerControls(int Layer, EquatableArray<ControlId> Controls);
 
+/// <summary>How far a keyboard answered a read in one format.</summary>
+/// <param name="Records">The records that came.</param>
+/// <param name="IsWhole">Whether they were all that were asked for.</param>
+public readonly record struct ReadAnswer(int Records, bool IsWhole)
+{
+    public static ReadAnswer Nothing => default;
+}
+
 /// <summary>What reading one layer of a keyboard brought.</summary>
 /// <param name="actions">The actions read, by control.</param>
 /// <param name="unread">

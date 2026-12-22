@@ -50,6 +50,13 @@ public interface IKeyboardDeviceRepository
         int layer, RecordFormat format, KeyboardLayout layout, CancellationToken cancellation = default);
 
     /// <summary>
+    /// Asks for the first layer's records in <paramref name="format"/> and waits for the answers as a read does,
+    /// keeping none: how far the keyboard answered. A legacy firmware may answer only its own read, a standard one part
+    /// of the legacy read.
+    /// </summary>
+    Task<ReadAnswer> ReadAnswerAsync(RecordFormat format, CancellationToken cancellation = default);
+
+    /// <summary>
     /// <paramref name="action"/> as the keyboard's records keep it in <paramref name="format"/> — what reading it back
     /// gives; null when the records can't hold it.
     /// </summary>
@@ -73,6 +80,23 @@ public interface ILayoutProfileRepository
     LayoutProfile? Profile(UsbIdentity keyboard);
 
     void Save(LayoutProfile profile, UsbIdentity keyboard);
+}
+
+/// <summary>Each keyboard's options (<see cref="KeyboardModel"/>), and the keyboards connected before.</summary>
+public interface IKeyboardOptionsRepository
+{
+    /// <summary>
+    /// What is kept for <paramref name="model"/>, and for anything not kept what it starts with
+    /// (<see cref="KeyboardOptions.Defaults"/>).
+    /// </summary>
+    KeyboardOptions Options(KeyboardModel model);
+
+    void Save(KeyboardOptions options, KeyboardModel model);
+
+    /// <summary>The keyboards connected at least once, in no particular order.</summary>
+    IReadOnlyList<KeyboardModel> KnownModels();
+
+    void Remember(KeyboardModel model);
 }
 
 /// <summary>The reports exchanged with the keyboard, for the device log.</summary>

@@ -75,8 +75,8 @@ chúng. Để gỡ ứng dụng, hãy dùng Cài đặt ▸ Ứng dụng ▸ Ứ
 
 - Windows 10 phiên bản 2004 trở lên, hoặc Windows 11, trên x64 hoặc ARM64
 - Không cần trình điều khiển và không cần cấp quyền: cả hai loại đều được mở dưới dạng thiết bị HID.
-  - `1189:8890` được ghi qua kênh cấu hình của nó (giao diện USB 1), giống như công cụ của nhà sản xuất. Ứng dụng
-    không bao giờ đọc nội dung bạn gõ.
+  - `1189:8890` được ghi qua kênh cấu hình của nó (giao diện USB 1), giống như công cụ của nhà sản xuất. Ứng dụng không
+    bao giờ đọc nội dung bạn gõ. Ngoại lệ duy nhất là **Gõ trên bàn phím**, khi đang bật.
   - Các bàn phím còn lại được ghi qua giao diện USB đầu tiên, giống như ứng dụng của nhà sản xuất. Trong lúc đó, bàn
     phím vẫn gõ bình thường.
 
@@ -118,11 +118,16 @@ chương trình cơ sở cũ), và `MINIKEYBOARD_SIMULATED_KEYBOARD` (ví dụ `
    với `1189:8890` là số phím, số phím mỗi hàng và số núm xoay — cùng hướng đặt bàn phím trước mặt bạn. Ứng dụng ghi nhớ
    theo từng USB ID. Sau này bạn có thể đổi bằng **Hình dạng…** và **Xoay** (Ctrl+T). Bàn phím đã cho biết hình dạng thì
    chỉ xoay được.
-3. Chọn lớp, rồi chọn phím hoặc thao tác núm xoay trên hình bàn phím.
+3. Chọn lớp, rồi chọn phím hoặc thao tác núm xoay trên hình bàn phím. Kéo một phím hoặc thao tác núm xoay lên một phím
+   hoặc thao tác khác để hoán đổi. Kéo từ chỗ trống để chọn nhiều mục, rồi kéo một trong số đó để di chuyển tất cả.
 4. Gán tác vụ.
    - **Phím** — giữ phím bổ trợ (Ctrl, Alt, Shift, Win và các phím bên phải), rồi nhấp vào phím. Mỗi lần nhấp thêm một
      lần nhấn. **Chỉ phím bổ trợ** biến phím đó thành phím bổ trợ. **QWERTY** xếp phím như bàn phím đầy đủ, còn **ABC**
      xếp theo nhóm. Chỉ nhấp được những phím mà bàn phím nhận.
+   - **Gõ trên bàn phím**, cạnh **QWERTY** và **ABC** — nhấn phím trên bàn phím của bạn thay vì nhấp vào phím. Các phím
+     bổ trợ đang giữ cũng được thêm vào, còn nếu chỉ nhấn phím bổ trợ thì phím đó trở thành phím bổ trợ. Khi đang bật,
+     phím tắt đi vào phím chứ không đến ứng dụng. Win, Alt+Tab và các phím khác mà Windows giữ cho riêng mình cũng đi
+     vào phím, trừ Ctrl+Alt+Del và Win+L. Khi trình đọc màn hình đang chạy, Windows vẫn giữ các phím này.
    - **Đa phương tiện**, **Chuột** — thay thế tác vụ trước đó của phím.
    - **LED** — đèn của lớp. Với chương trình cơ sở mới, chọn một trong các phím 1–16 để đặt màu cho phím đó.
    - **Độ trễ** — trên chương trình cơ sở có ghi nhớ độ trễ.
@@ -133,10 +138,21 @@ sáng hoặc tối. Ứng dụng tải từ trang Releases còn có **Ứng dụ
 **Giới thiệu** ở dưới cùng, bạn xem được phiên bản, các liên kết và **Phần mềm đi kèm** — giấy phép của phần mềm đi kèm
 ứng dụng.
 
-Trong **Cài đặt ▸ Khắc phục lỗi firmware**, **Ngăn lặp phím sau khi thay đổi đèn** được bật sẵn. Firmware của
+**Cài đặt ▸ Bàn phím** có tùy chọn cho từng bàn phím bạn đã kết nối. Các bàn phím báo cùng thông tin sẽ dùng chung tùy
+chọn.
+
+Trong **Cài đặt ▸ Bàn phím ▸ Khắc phục lỗi firmware**, **Ngăn lặp phím sau khi thay đổi đèn** được bật sẵn. Firmware của
 `1189:8890` lặp lại không ngừng ký tự đầu tiên của phím sau khi lưu đèn (phần mềm của nhà sản xuất cũng vậy), nên ứng
 dụng gửi thêm một lệnh lưu không kèm phím nào sau đèn. Khi tắt, ứng dụng chỉ gửi đúng những gì phần mềm của nhà sản xuất
 gửi. Bàn phím này cũng quên cài đặt đèn khi rút ra.
+
+Với `1189:8890`, **F13–F24** và **Thêm phím đa phương tiện** thêm những phím mà phần mềm của nhà sản xuất không có. Các
+phím này đã được kiểm thử trên bàn phím có ID báo cáo 3 và được bật sẵn ở đó. Với ID báo cáo 0 hoặc 2, F13–F24 chưa được
+kiểm thử và ban đầu tắt, còn các phím đa phương tiện khác thì không thêm được.
+
+Với bàn phím có báo loại, **Giao tiếp** quyết định cách ứng dụng giao tiếp với nó. **Tự động** theo loại mà bàn phím báo
+và hỏi bằng cả hai cách với loại chưa được kiểm thử; **Cũ** và **Chuẩn** cố định một cách. Nếu phím không được đọc hoặc
+lưu đúng, hãy thử tùy chọn khác. Tùy chọn này cũng có trong **Thông tin bàn phím** (ⓘ).
 
 ## Cấu trúc
 
@@ -167,7 +183,7 @@ Tiêu chuẩn là không có cảnh báo nào. Cảnh báo được sửa chứ 
   trong ứng dụng.
 - Mỗi lần chỉ mở một bàn phím. Nếu cắm nhiều bàn phím, nút bên cạnh trạng thái kết nối dùng để chọn; ứng dụng mở bàn
   phím đã chọn lần trước, nếu không thì bàn phím tìm thấy đầu tiên — `1189:8890` được ưu tiên.
-- Không hỗ trợ di chuyển chuột và kéo thả.
+- Không thể gán di chuyển chuột hay kéo chuột cho phím.
 
 ## Giấy phép
 

@@ -202,10 +202,14 @@ internal static class Names
         Notice.NothingToSave => T("Nothing to save — no key has changed."),
         Notice.IdentifyFailed => T("The keyboard couldn’t be asked what it is."),
         Notice.ReadFailed => T("Reading from the keyboard failed."),
+        Notice.ReadFailedTryOtherFormat =>
+            T("Reading from the keyboard failed. Try changing Communication in Keyboard Information (ⓘ)."),
         Notice.WriteFailed failed => T("Writing to the keyboard failed (%@).", ErrorCode(failed.Code)),
         Notice.KeyboardGone => T("The keyboard is no longer connected."),
         Notice.Full full => T("A key holds up to %lld presses.", full.Limit),
         Notice.SelectControlFirst => T("Select a key or knob."),
+        Notice.CannotMoveThere => T("They can’t all be moved there."),
+        Notice.KeyNotTaken => T("This keyboard doesn’t take this key."),
         Notice.ModifiersOnlyAlone =>
             T("Modifiers alone make the key a modifier key, so they can’t go with other presses."),
         Notice.NeedsColorKey needs => T("Only keys 1–%lld have a color. Select one of them.", needs.Keys),
@@ -214,6 +218,59 @@ internal static class Names
                 untested.Kind),
         _ => T("This keyboard can’t do that."),
     };
+
+    public static string CommunicationTitle(CommunicationChoice choice) => choice switch
+    {
+        CommunicationChoice.Legacy => T("Legacy"),
+        CommunicationChoice.Standard => T("Standard"),
+        _ => T("Automatic"),
+    };
+
+    public static string CommunicationDetail(CommunicationChoice choice) => choice switch
+    {
+        CommunicationChoice.Legacy => T("The older format, used by keyboards that report a type below 10."),
+        CommunicationChoice.Standard => T("The newer format, used by keyboards that report type 10 or above."),
+        _ => T("By the type the keyboard reports. A type not tested yet is asked both ways, and talked to the way it answers."),
+    };
+
+    /// <summary>What is in use while the keyboard is connected, and why — null while it isn't.</summary>
+    public static string? CommunicationStatus(CommunicationState communication)
+    {
+        if (communication is not { InUse: { } inUse, Settlement: { } settlement })
+            return null;
+        var format = inUse == CommunicationFormat.Standard ? T("Standard") : T("Legacy");
+        return settlement switch
+        {
+            CommunicationSettlement.Chosen => T("In use: %@ — as chosen.", format),
+            CommunicationSettlement.Answered => T("In use: %@ — the keyboard answered it.", format),
+            CommunicationSettlement.Unanswered =>
+                T("In use: %@ — the keyboard answered neither way, so this is a guess.", format),
+            _ => T("In use: %@ — by the type the keyboard reports.", format),
+        };
+    }
+
+    public static string ExtensionTitle(KeyExtension extension) =>
+        extension == KeyExtension.FunctionKeys ? T("F13–F24") : T("More media keys");
+
+    /// <summary>
+    /// A keyboard in Settings ▸ Keyboards: "1189:8890 · Report ID 3", "1189:8840 · Keys: 3 · Knobs: 1 · Type 77" — and
+    /// whether it is connected, or the simulated keyboard.
+    /// </summary>
+    public static string KeyboardSettingsTitle(KeyboardSettings keyboard)
+    {
+        var model = keyboard.Kind switch
+        {
+            KeyboardSettingsKind.K8890 k8890 => T("%@ · %@", keyboard.Usb, T("Report ID %lld", k8890.ReportId)),
+            KeyboardSettingsKind.Identified identified => T(
+                "%@ · %@",
+                keyboard.Usb,
+                T("Keys: %lld · Knobs: %lld · Type %lld", identified.Keys, identified.Knobs, identified.Kind)),
+            _ => keyboard.Usb,
+        };
+        if (keyboard.IsSimulated)
+            return T("%@ (Simulator)", model);
+        return keyboard.IsConnected ? T("%@ (Connected)", model) : model;
+    }
 
     /// <summary>What a key cap shows: "Win+C", "Mute".</summary>
     public static string CaptionText(ActionCaption caption) => caption switch

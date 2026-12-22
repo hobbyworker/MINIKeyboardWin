@@ -31,27 +31,115 @@ public sealed class SelectKeyboardUseCase(IKeyboardConnectionRepository reposito
 /// nothing; a 884x keyboard is asked who it is, up to <c>attempts</c> times, and one that never answers is written in
 /// the <c>FE</c> form.
 /// </summary>
-public sealed class IdentifyKeyboardUseCase(IKeyboardDeviceRepository repository, int attempts = 3)
+/// <remarks>
+/// One that answers is talked to in the format the user chose for it (<see cref="KeyboardOptions.RecordFormat"/>), or
+/// by its type. A type the app hasn't been tried on may not mean what the rule says — a legacy firmware that answers 77
+/// — so the keyboard is asked for a read in the type's format and, when it doesn't answer, in the other; it is talked
+/// to in the one it answers. When it answers neither, the type's format stands.
+/// </remarks>
+public sealed class IdentifyKeyboardUseCase(
+    IKeyboardDeviceRepository repository, int attempts = 3, IKeyboardOptionsRepository? options = null)
 {
     private readonly int attempts = Math.Max(attempts, 1);
 
+    public Task<KeyboardIdentification> ExecuteAsync(
+        ConnectedKeyboard keyboard, CancellationToken cancellation = default) =>
+        ExecuteAsync(keyboard, null, cancellation);
+
+    /// <param name="keyboard">The keyboard connected.</param>
+    /// <param name="optionsOverride">
+    /// When given, what the user chose in place of the options this was made with — a simulated keyboard's, kept apart
+    /// from a real one's.
+    /// </param>
+    /// <param name="cancellation">Stops the waiting.</param>
     public async Task<KeyboardIdentification> ExecuteAsync(
-        ConnectedKeyboard keyboard, CancellationToken cancellation = default)
+        ConnectedKeyboard keyboard, IKeyboardOptionsRepository? optionsOverride,
+        CancellationToken cancellation = default)
     {
         if (keyboard.Family == KeyboardFamily.K8890)
             return new KeyboardIdentification(new CommandSet.Packets(keyboard.ReportId), null);
         for (var attempt = 0; attempt < attempts; attempt++)
         {
+            KeyboardIdentity? answer;
             try
             {
-                if (await repository.AskIdentityAsync(cancellation) is { } identity)
-                    return new KeyboardIdentification(new CommandSet.Records(identity.RecordFormat), identity);
+                answer = await repository.AskIdentityAsync(cancellation);
             }
             catch (KeyboardDeviceException exception) when (exception.Error is KeyboardDeviceError.InvalidReply)
             {
+                continue;
             }
+            if (answer is { } identity)
+                return await SettleFormatAsync(identity, keyboard.Usb, optionsOverride ?? options, cancellation);
         }
         return new KeyboardIdentification(new CommandSet.Records(RecordFormat.Unidentified), null);
+    }
+
+    private async Task<KeyboardIdentification> SettleFormatAsync(
+        KeyboardIdentity identity, UsbIdentity usb, IKeyboardOptionsRepository? options, CancellationToken cancellation)
+    {
+        var model = new KeyboardModel.Identified(usb, identity);
+        switch (options?.Options(model).RecordFormat ?? RecordFormatChoice.Automatic)
+        {
+            case RecordFormatChoice.Legacy:
+                return new KeyboardIdentification(
+                    new CommandSet.Records(RecordFormat.Legacy), identity, FormatSettlement.Chosen);
+            case RecordFormatChoice.Standard:
+                return new KeyboardIdentification(
+                    new CommandSet.Records(RecordFormat.Standard), identity, FormatSettlement.Chosen);
+            case RecordFormatChoice.Automatic when identity.IsKnownKind:
+                return new KeyboardIdentification(new CommandSet.Records(identity.RecordFormat), identity);
+        }
+        // The 514C:8850 answers part of the legacy read too, though it takes standard records: a part doesn't settle the
+        // format until the other one has been asked.
+        var (best, records) = (identity.RecordFormat, 0);
+        foreach (var format in new[] { identity.RecordFormat, identity.OtherRecordFormat })
+        {
+            var answer = await AnswerAsync(format, cancellation);
+            if (answer.IsWhole)
+                return new KeyboardIdentification(new CommandSet.Records(format), identity, FormatSettlement.Answered);
+            if (answer.Records > records)
+                (best, records) = (format, answer.Records);
+        }
+        return new KeyboardIdentification(
+            new CommandSet.Records(best), identity,
+            records > 0 ? FormatSettlement.Answered : FormatSettlement.Unanswered);
+    }
+
+    /// <summary>
+    /// A keyboard that answers nothing, or nothing readable, doesn't take the format; one that can't be written to can't
+    /// be identified either.
+    /// </summary>
+    private async Task<ReadAnswer> AnswerAsync(RecordFormat format, CancellationToken cancellation)
+    {
+        try
+        {
+            return await repository.ReadAnswerAsync(format, cancellation);
+        }
+        catch (KeyboardDeviceException exception)
+            when (exception.Error is KeyboardDeviceError.NoReply or KeyboardDeviceError.InvalidReply)
+        {
+            return ReadAnswer.Nothing;
+        }
+    }
+}
+
+/// <summary>Each keyboard's options, and the keyboards whose options can be set: those connected before.</summary>
+public sealed class KeyboardOptionsUseCase(IKeyboardOptionsRepository repository)
+{
+    public KeyboardOptions Options(KeyboardModel model) => repository.Options(model);
+
+    public void Save(KeyboardOptions options, KeyboardModel model) => repository.Save(options, model);
+
+    /// <summary>The keyboards connected before that have options, in order (<see cref="KeyboardModel.CompareTo"/>).</summary>
+    public IReadOnlyList<KeyboardModel> KnownModels() =>
+        [.. repository.KnownModels().Where(model => model.HasOptions).Distinct().Order()];
+
+    /// <summary>A keyboard on USB has been connected and identified. A simulated one isn't kept.</summary>
+    public void Remember(KeyboardModel model)
+    {
+        if (model.HasOptions)
+            repository.Remember(model);
     }
 }
 

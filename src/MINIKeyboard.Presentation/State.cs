@@ -36,6 +36,9 @@ public abstract record KeyboardSwitch
 
     /// <summary>To a simulated keyboard, or with a null <paramref name="Id"/> to the keyboard on USB.</summary>
     public sealed record Simulator(string? Id) : KeyboardSwitch;
+
+    /// <summary>To another way of talking to the connected keyboard — it is read again.</summary>
+    public sealed record Communication(CommunicationChoice Choice) : KeyboardSwitch;
 }
 
 /// <summary>A message that comes and goes.</summary>
@@ -63,6 +66,12 @@ public abstract record Notice
 
     public sealed record ReadFailed : Notice;
 
+    /// <summary>
+    /// Reading failed, or came back short, in a format the keyboard may not take — the user's choice, or a guess it
+    /// answered no read in: Keyboard Information has the way to change it.
+    /// </summary>
+    public sealed record ReadFailedTryOtherFormat : Notice;
+
     /// <summary>A write failed; <paramref name="Code"/> is the system's error code.</summary>
     public sealed record WriteFailed(int Code) : Notice;
 
@@ -72,6 +81,12 @@ public abstract record Notice
     public sealed record Full(int Limit) : Notice;
 
     public sealed record SelectControlFirst : Notice;
+
+    /// <summary>The controls dragged don't all land on controls of the keyboard there.</summary>
+    public sealed record CannotMoveThere : Notice;
+
+    /// <summary>A key typed on the computer's keyboard that the keyboard isn't given, or that the app has no usage for.</summary>
+    public sealed record KeyNotTaken : Notice;
 
     public sealed record ModifiersOnlyAlone : Notice;
 
@@ -88,7 +103,7 @@ public abstract record Notice
     /// <summary>How long it stays.</summary>
     public TimeSpan Lifetime => this switch
     {
-        UntestedFirmware => TimeSpan.FromSeconds(10),
+        UntestedFirmware or ReadFailedTryOtherFormat => TimeSpan.FromSeconds(10),
         _ when IsError => TimeSpan.FromSeconds(6),
         Saved { Simulated: true } => TimeSpan.FromSeconds(4),
         _ => TimeSpan.FromMilliseconds(2500),

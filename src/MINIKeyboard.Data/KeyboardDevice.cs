@@ -23,10 +23,11 @@ public sealed class KeyboardDevice : IKeyboardDeviceRepository
 
     /// <summary>
     /// The cross-platform app waits 10 ms for the identification answer; here a slow keyboard gets 600 ms, and every
-    /// other answer a second.
+    /// other answer two seconds — the vendor tools wait for read answers without a limit. A keyboard that answers waits
+    /// no longer; only one that doesn't answer does.
     /// </summary>
     public KeyboardDevice(IChannelProvider channels, DeviceLogStore log)
-        : this(channels, log, TimeSpan.FromMilliseconds(600), TimeSpan.FromSeconds(1), Task.Delay)
+        : this(channels, log, TimeSpan.FromMilliseconds(600), TimeSpan.FromSeconds(2), Task.Delay)
     {
     }
 
@@ -92,6 +93,22 @@ public sealed class KeyboardDevice : IKeyboardDeviceRepository
                 unread.Add(control);
         }
         return new LayerRead(actions, [.. unread], [.. outside]);
+    }
+
+    /// <summary>Every answer is waited for, as a read waits, so none is left to be taken for the next request's.</summary>
+    public async Task<ReadAnswer> ReadAnswerAsync(RecordFormat format, CancellationToken cancellation = default)
+    {
+        var request = K884x.ReadRecords(0, format) ?? throw Failure(new KeyboardDeviceError.Unsupported());
+        var channel = CurrentChannel();
+        channel.DiscardPendingReplies();
+        await SendAsync(request, channel, cancellation);
+        var count = K884x.ReadReplyCount(format);
+        for (var received = 0; received < count; received++)
+        {
+            if (await ReplyAsync(channel, replyTimeout, cancellation) is null)
+                return new ReadAnswer(received, false);
+        }
+        return new ReadAnswer(count, true);
     }
 
     /// <summary>Through this format's codec and back.</summary>

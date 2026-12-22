@@ -52,15 +52,19 @@ public partial class App : Application
 
         var log = new DeviceLogStore();
         var profiles = new FileLayoutProfiles(Path.Combine(data, "layouts.json"));
-        // Settings ▸ Keyboard, asked at every write.
-        var (keyboards, device, source, disposable) =
-            Connect(log, Path.Combine(data, "selected-keyboard"), () => settings.Choices.PreventLightingKeyRepeat);
+        // Each keyboard's options; the 8890's workaround starts from the one setting it had before 1.3.0.
+        var options = new FileKeyboardOptions(
+            Path.Combine(data, "keyboards.json"), () => settings.Choices.PreventLightingKeyRepeat);
+        // Settings ▸ Keyboards ▸ the 1189:8890's workaround for the keyboard connected, asked at every write.
+        EditorModel? editing = null;
+        var (keyboards, device, source, disposable) = Connect(
+            log, Path.Combine(data, "selected-keyboard"), () => editing?.PreventsLightingKeyRepeat ?? true);
         connection = disposable;
         var editor = new EditorModel(new EditorDependencies
         {
             ObserveConnection = new ObserveConnectionUseCase(keyboards),
             RetryConnection = new RetryConnectionUseCase(keyboards),
-            IdentifyKeyboard = new IdentifyKeyboardUseCase(device),
+            IdentifyKeyboard = new IdentifyKeyboardUseCase(device, options: options),
             ResolveLayout = new ResolveLayoutUseCase(profiles),
             ChooseLayout = new ChooseLayoutUseCase(profiles),
             ReadKeyboard = new ReadKeyboardUseCase(device),
@@ -71,7 +75,9 @@ public partial class App : Application
             // To the window, which hands what the build adds its bar under the header.
             KeyboardSaved = extras is null ? null : () => window?.KeyboardSaved(),
             CountsSimulatorSaves = CountsSimulatorSaves(),
+            KeyboardOptions = new KeyboardOptionsUseCase(options),
         });
+        editing = editor;
         var deviceLog = new DeviceLogModel(new DeviceLogUseCase(log));
 
         window = new MainWindow(info, settings, editor, deviceLog, Updates(), extras);

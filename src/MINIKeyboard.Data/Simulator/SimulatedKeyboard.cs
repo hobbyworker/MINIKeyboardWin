@@ -114,8 +114,15 @@ public sealed class SimulatedKeyboard : IReportChannel, IChannelProvider
                 break;
             case (0xFA, _):
                 {
+                    // A standard firmware answers as many records as the request's first number, whatever the second —
+                    // the 514C:8850 does — and so part of a legacy read; a legacy one only its own read.
+                    var format = model.RecordFormat ?? identity.RecordFormat;
+                    if (K884x.ReadRecords(0, format) is not { } request)
+                        break;
                     var layer = At(3);
-                    var count = K884x.ReadReplyCount(identity.RecordFormat);
+                    var count = K884x.ReadReplyCount(format);
+                    if (!payload.AsSpan().StartsWith(request.AsSpan(0, 3)))
+                        count = format == RecordFormat.Standard ? Math.Min(At(1), count) : 0;
                     for (byte id = 1; id <= count; id++)
                         Reply(Stored(layer, id) ?? InitialRecord(id, layer));
                     break;
@@ -123,7 +130,7 @@ public sealed class SimulatedKeyboard : IReportChannel, IChannelProvider
             case (0xFD, var record) when record != 0xFE:
                 Store(At(2), record, payload);
                 break;
-            case (0xFE, 0xB0) when identity.RecordFormat == RecordFormat.Standard:
+            case (0xFE, 0xB0) when (model.RecordFormat ?? identity.RecordFormat) == RecordFormat.Standard:
                 {
                     var end = 4 + 3 * LightingSupport.ColorKeyCount;
                     lighting[At(2)] = payload.Length >= end ? payload[3..end] : [];

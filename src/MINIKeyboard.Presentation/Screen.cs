@@ -31,8 +31,18 @@ public sealed partial class EditorModel
         }
     }
 
-    public KeyboardInfo? KeyboardInfo =>
-        state.Keyboard is { } keyboard ? KeyboardInfo.Of(keyboard, state.Identification) : null;
+    public KeyboardInfo? KeyboardInfo
+    {
+        get
+        {
+            if (state.Keyboard is not { } keyboard)
+                return null;
+            var communication = state.CurrentModel is KeyboardModel.Identified && state.CurrentOptions is { } options
+                ? CommunicationState.Of(options.RecordFormat, state.Identification)
+                : null;
+            return KeyboardInfo.Of(keyboard, state.Identification, communication);
+        }
+    }
 
     /// <summary>The keyboards plugged in, to choose which is open — only when there is more than one.</summary>
     public IReadOnlyList<KeyboardChoice> KeyboardChoices
@@ -62,9 +72,24 @@ public sealed partial class EditorModel
     {
         get
         {
-            if (state.ResolvedLayout is not { } resolved || LayoutGeometry.Of(resolved.Layout) is not { } upright)
+            if (state.ResolvedLayout is not { } resolved || DrawnGeometry(state) is not { } geometry)
                 return null;
-            var geometry = upright.Rotated(resolved.Rotation);
+            IReadOnlySet<ControlId> dragged = new HashSet<ControlId>();
+            var targets = new HashSet<ControlId>();
+            LayoutRect? marquee = null;
+            LayoutPoint? offset = null;
+            switch (state.Drag)
+            {
+                case CanvasDrag.Marquee { Start: var start, Current: var current }:
+                    marquee = Rect(start, current);
+                    break;
+                case CanvasDrag.Moving moving:
+                    dragged = moving.Controls;
+                    offset = new LayoutPoint(moving.Current.X - moving.Start.X, moving.Current.Y - moving.Start.Y);
+                    if (moving.Moves is { } moves)
+                        targets.UnionWith(moves.Where(move => moving.Controls.Contains(move.Value)).Select(move => move.Key));
+                    break;
+            }
             var controls = new List<ControlDrawing>();
             foreach (var control in resolved.Layout.Controls)
             {
@@ -83,9 +108,12 @@ public sealed partial class EditorModel
                     ActionCaption.Of(state.Action(control)),
                     state.Selection == control,
                     state.Configuration.IsChanged(control, state.Layer),
-                    ledColor));
+                    ledColor,
+                    state.Group.Contains(control),
+                    dragged.Contains(control),
+                    targets.Contains(control)));
             }
-            return new KeyboardDrawing(geometry.Frame, geometry.Bounds(), [.. controls]);
+            return new KeyboardDrawing(geometry.Frame, geometry.Bounds(), [.. controls], marquee, offset, state.Group.Count);
         }
     }
 

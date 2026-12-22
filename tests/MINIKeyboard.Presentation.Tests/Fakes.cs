@@ -125,6 +125,12 @@ internal sealed class FakeDevice : IKeyboardDeviceRepository
         return new LayerRead(new Dictionary<ControlId, KeyAction>(Actions), Unread);
     }
 
+    /// <summary>The formats a read is answered in.</summary>
+    public HashSet<RecordFormat> AnsweringFormats { get; set; } = [RecordFormat.Standard, RecordFormat.Legacy];
+
+    public Task<ReadAnswer> ReadAnswerAsync(RecordFormat format, CancellationToken cancellation = default) =>
+        Task.FromResult(AnsweringFormats.Contains(format) ? new ReadAnswer(24, true) : ReadAnswer.Nothing);
+
     public KeyAction? StoredForm(KeyAction action, RecordFormat format) => action;
 
     public Task<LayerLighting> ReadLightingAsync(int layer, CancellationToken cancellation = default) =>
@@ -144,7 +150,8 @@ internal sealed class FakeDevice : IKeyboardDeviceRepository
 /// <summary>The simulator's switch, which only keeps what was chosen.</summary>
 internal sealed class FakeSources : IKeyboardSourceRepository
 {
-    public KeyboardSource Current { get; private set; } = KeyboardSource.Hardware;
+    /// <summary>What the app starts on, then what was chosen.</summary>
+    public KeyboardSource Current { get; set; } = KeyboardSource.Hardware;
 
     public List<KeyboardSource> Selected { get; } = [];
 
@@ -152,6 +159,26 @@ internal sealed class FakeSources : IKeyboardSourceRepository
     {
         Selected.Add(source);
         Current = source;
+    }
+}
+
+internal sealed class FakeOptions : IKeyboardOptionsRepository
+{
+    public Dictionary<KeyboardModel, KeyboardOptions> Kept { get; } = [];
+
+    public List<KeyboardModel> Known { get; } = [];
+
+    public KeyboardOptions Options(KeyboardModel model) =>
+        Kept.GetValueOrDefault(model) ?? KeyboardOptions.Defaults(model);
+
+    public void Save(KeyboardOptions options, KeyboardModel model) => Kept[model] = options;
+
+    public IReadOnlyList<KeyboardModel> KnownModels() => Known;
+
+    public void Remember(KeyboardModel model)
+    {
+        if (!Known.Contains(model))
+            Known.Add(model);
     }
 }
 
@@ -171,12 +198,14 @@ internal sealed class Fixture : IAsyncDisposable
     private readonly Task run;
 
     private Fixture(
-        FakeConnection connection, FakeDevice device, Profiles profiles, FakeSources sources, EditorModel editor)
+        FakeConnection connection, FakeDevice device, Profiles profiles, FakeSources sources, FakeOptions options,
+        EditorModel editor)
     {
         Connection = connection;
         Device = device;
         Profiles = profiles;
         Sources = sources;
+        Options = options;
         Editor = editor;
         stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         run = editor.RunAsync(stop.Token);
@@ -190,24 +219,30 @@ internal sealed class Fixture : IAsyncDisposable
 
     public FakeSources Sources { get; }
 
+    public FakeOptions Options { get; }
+
     public EditorModel Editor { get; }
 
     /// <summary>A fixture whose device is set up by <paramref name="setUp"/> before the editor starts.</summary>
     /// <param name="keyboardSaved">What the editor tells of each save a keyboard on USB took.</param>
     /// <param name="countsSimulatorSaves">Whether the simulator's saves are told too (a debug build's try).</param>
+    /// <param name="setUpOptions">What the options and the switch to the simulator start with.</param>
     public static async Task<Fixture> CreateAsync(
-        Action<FakeDevice>? setUp = null, Action? keyboardSaved = null, bool countsSimulatorSaves = false)
+        Action<FakeDevice>? setUp = null, Action? keyboardSaved = null, bool countsSimulatorSaves = false,
+        Action<FakeOptions, FakeSources>? setUpOptions = null)
     {
         var connection = new FakeConnection();
         var device = new FakeDevice();
         setUp?.Invoke(device);
         var profiles = new Profiles();
         var sources = new FakeSources();
+        var options = new FakeOptions();
+        setUpOptions?.Invoke(options, sources);
         var editor = new EditorModel(new EditorDependencies
         {
             ObserveConnection = new ObserveConnectionUseCase(connection),
             RetryConnection = new RetryConnectionUseCase(connection),
-            IdentifyKeyboard = new IdentifyKeyboardUseCase(device, 1),
+            IdentifyKeyboard = new IdentifyKeyboardUseCase(device, 1, options),
             ResolveLayout = new ResolveLayoutUseCase(profiles),
             ChooseLayout = new ChooseLayoutUseCase(profiles),
             ReadKeyboard = new ReadKeyboardUseCase(device),
@@ -215,10 +250,11 @@ internal sealed class Fixture : IAsyncDisposable
             ObserveAttachedKeyboards = new ObserveAttachedKeyboardsUseCase(connection),
             SelectKeyboard = new SelectKeyboardUseCase(connection),
             KeyboardSource = new KeyboardSourceUseCase(sources),
+            KeyboardOptions = new KeyboardOptionsUseCase(options),
             KeyboardSaved = keyboardSaved,
             CountsSimulatorSaves = countsSimulatorSaves,
         });
-        var fixture = new Fixture(connection, device, profiles, sources, editor);
+        var fixture = new Fixture(connection, device, profiles, sources, options, editor);
         await fixture.SettleAsync();
         return fixture;
     }

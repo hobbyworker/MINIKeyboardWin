@@ -67,6 +67,8 @@ public sealed partial class MainWindow : Window
     private ContentDialog? switchDialog;
     private ulong shownNotice;
     private DispatcherQueueTimer? noticeTimer;
+    private readonly TypedKeyHook typedKeyHook;
+    private bool isActive;
 
     /// <param name="updates">The app's own updates, in the build that has them.</param>
     /// <param name="extras">Settings from outside the repository, in the build that has them.</param>
@@ -78,6 +80,11 @@ public sealed partial class MainWindow : Window
         this.log = log;
         this.extras = extras;
         Editor = editor;
+        // While keys are typed they come here ahead of Windows, the ones it keeps for itself too — Win, Alt+Tab, Alt+F4 ….
+        typedKeyHook = new TypedKeyHook(
+            WinRT.Interop.WindowNative.GetWindowHandle(this), () => TakesTypedKeys() && FocusIsInWindow(),
+            (scanCode, isExtended, virtualKey) => editor.TypedKeyDown(scanCode, isExtended, virtualKey),
+            (scanCode, isExtended) => editor.TypedKeyUp(scanCode, isExtended), DispatcherQueue);
         Settings = settings;
         Title = info.Name;
         SystemBackdrop = new MicaBackdrop();
@@ -91,6 +98,24 @@ public sealed partial class MainWindow : Window
 
         // The keyboard.
         canvas.Selected += control => editor.Select(control);
+        canvas.Dragged += (phase, point) =>
+        {
+            switch (phase)
+            {
+                case DragPhase.Began:
+                    editor.DragBegan(point);
+                    break;
+                case DragPhase.Moved:
+                    editor.DragMoved(point);
+                    break;
+                case DragPhase.Ended:
+                    editor.DragEnded(point);
+                    break;
+                default:
+                    editor.DragCancelled();
+                    break;
+            }
+        };
         canvasHost = Ui.Enabler(canvas.Root);
         canvasHost.Margin = new Thickness(24, 10, 24, 10);
         emptyState.Children.Add(Ui.Icon(Glyphs.Keyboard, 30, "FaintIconStyle"));
@@ -188,8 +213,31 @@ public sealed partial class MainWindow : Window
         WindowSizing.Apply(this, 1100, 850, 900, 770, tallTitleBar: true);
         WindowSizing.SetCaptionTheme(this, Theme);
         editor.Changed += (_, _) => Refresh();
+        // Type on Keyboard: the keys typed go to the selected key — told by their place — and nowhere else; a key held
+        // down repeats nothing.
+        root.PreviewKeyDown += (_, args) =>
+        {
+            if (!TakesTypedKeys())
+                return;
+            args.Handled = args.KeyStatus.WasKeyDown
+                || editor.TypedKeyDown(args.KeyStatus.ScanCode, args.KeyStatus.IsExtendedKey, (int)args.OriginalKey);
+        };
+        root.PreviewKeyUp += (_, args) =>
+        {
+            if (TakesTypedKeys())
+                args.Handled = editor.TypedKeyUp(args.KeyStatus.ScanCode, args.KeyStatus.IsExtendedKey);
+        };
+        // Modifiers let go in another window never come up here.
+        Activated += (_, args) =>
+        {
+            isActive = args.WindowActivationState != WindowActivationState.Deactivated;
+            if (!isActive && editor.IsTypingKeys)
+                editor.ResetTypedModifiers();
+            typedKeyHook.Update(editor.IsTypingKeys && isActive);
+        };
         Closed += (_, _) =>
         {
+            typedKeyHook.Dispose();
             noticeTimer?.Stop();
             updateBar?.Stop();
             LogWindow?.CloseForGood();
@@ -233,7 +281,8 @@ public sealed partial class MainWindow : Window
         bool Ready() => editor.IsReady;
         commands["read"] = new(() => _ = editor.ReadAsync(), () => editor.CanRead);
         commands["save"] = new(() => _ = editor.SaveAsync(), () => Ready() && editor.HasUnsavedChanges);
-        commands["clear-key"] = new(editor.ClearSelected, () => Ready() && editor.SelectedControl is not null);
+        commands["clear-key"] = new(
+            editor.ClearSelected, () => Ready() && (editor.SelectedControl is not null || editor.GroupCount > 1));
         commands["clear-layer"] = new(editor.ClearLayer, Ready);
         commands["shape"] = new(() => editor.SetChoosingLayout(true), () => editor.HasLayout);
         commands["rotate"] = new(editor.Rotate, () => editor.HasLayout);
@@ -412,10 +461,13 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void ShowSettings(bool toAbout)
     {
+        // The keyboard's keys are its own again.
+        if (Editor.IsTypingKeys)
+            Editor.SetTypingKeys(false);
         if (settingsPage is null)
         {
             settingsPage = new SettingsPage(
-                Settings, info, ApplyAppearance, hasUpdates: updateBar is not null, showLicenses: ShowLicenses,
+                Settings, Editor, info, ApplyAppearance, hasUpdates: updateBar is not null, showLicenses: ShowLicenses,
                 extras: extras?.Sections() ?? []);
             Grid.SetRow((FrameworkElement)settingsPage.Root, ContentRow);
             root.Children.Add(settingsPage.Root);
@@ -474,6 +526,25 @@ public sealed partial class MainWindow : Window
     internal void OpenSettingsExtras() => settingsPage?.OpenExtras();
 #endif
 
+    /// <summary>Whether keys typed go to the selected key now: typing is on, and the keyboard's page is up.</summary>
+    private bool TakesTypedKeys() =>
+        Editor.IsTypingKeys && Editor.IsReady && content.Visibility == Visibility.Visible && dialogs.Current is null;
+
+    /// <summary>Whether the focus is where the window's own keys go — not in a flyout or a menu open over it.</summary>
+    private bool FocusIsInWindow()
+    {
+        if (root.XamlRoot is not { } xamlRoot)
+            return false;
+        for (var element = FocusManager.GetFocusedElement(xamlRoot) as DependencyObject;
+             element is not null;
+             element = VisualTreeHelper.GetParent(element))
+        {
+            if (element == root)
+                return true;
+        }
+        return FocusManager.GetFocusedElement(xamlRoot) is null;
+    }
+
     /// <summary>Opens what is known about the keyboard, as the header's button does.</summary>
     internal void ShowKeyboardInfo()
     {
@@ -498,6 +569,8 @@ public sealed partial class MainWindow : Window
         layoutButtons.Visibility = editor.HasLayout ? Visibility.Visible : Visibility.Collapsed;
         panel.Refresh();
         inspector.Refresh();
+        settingsPage?.Refresh();
+        typedKeyHook.Update(editor.IsTypingKeys && isActive);
         UpdateCommands();
         UpdateNotice();
         UpdateLayoutDialog();
@@ -535,7 +608,8 @@ public sealed partial class MainWindow : Window
             {
                 Notice.Saved or Notice.ReadComplete => InfoBarSeverity.Success,
                 Notice.NothingToSave => InfoBarSeverity.Informational,
-                Notice.WriteFailed or Notice.ReadFailed or Notice.IdentifyFailed or Notice.KeyboardGone =>
+                Notice.WriteFailed or Notice.ReadFailed or Notice.ReadFailedTryOtherFormat or Notice.IdentifyFailed
+                    or Notice.KeyboardGone =>
                     InfoBarSeverity.Error,
                 _ => InfoBarSeverity.Warning,
             };
@@ -595,9 +669,20 @@ public sealed partial class MainWindow : Window
         if (pending is not null && switchDialog is null)
         {
             var dialog = DialogHost.Create();
-            dialog.Title = T("Switch Keyboards?");
-            dialog.Content = Ui.Text(T("Changes you haven’t saved will be lost."), wrap: true);
-            dialog.PrimaryButtonText = T("Switch");
+            if (pending is KeyboardSwitch.Communication)
+            {
+                dialog.Title = T("Read the Keyboard Again?");
+                dialog.Content = Ui.Text(
+                    T("Changing how the app talks to the keyboard reads it again. Changes you haven’t saved will be lost."),
+                    wrap: true);
+                dialog.PrimaryButtonText = T("Read Again");
+            }
+            else
+            {
+                dialog.Title = T("Switch Keyboards?");
+                dialog.Content = Ui.Text(T("Changes you haven’t saved will be lost."), wrap: true);
+                dialog.PrimaryButtonText = T("Switch");
+            }
             dialog.CloseButtonText = T("Cancel");
             dialog.DefaultButton = ContentDialogButton.Close;
             switchDialog = dialog;
@@ -618,7 +703,7 @@ public sealed partial class MainWindow : Window
         // Answered from the dialog: switch, or stay — Escape stays.
         switchDialog = null;
         if (result == ContentDialogResult.Primary)
-            Editor.ConfirmSwitch();
+            await Editor.ConfirmSwitchAsync();
         else
             Editor.CancelSwitch();
     }

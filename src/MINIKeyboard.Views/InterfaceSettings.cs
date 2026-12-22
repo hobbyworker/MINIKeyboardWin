@@ -21,8 +21,8 @@ public enum Appearance
 /// <param name="Appearance">Light, dark or the system's.</param>
 /// <param name="KeyArrangement">"qwerty" or "abc", or null until the user picks one.</param>
 /// <param name="PreventLightingKeyRepeat">
-/// Whether the 1189:8890's lighting save ends with the save that stops its key repeat (the vendor's tool doesn't send
-/// it). On unless the user turns it off.
+/// Before 1.3.0: whether the 1189:8890's lighting save ends with the save that stops its key repeat (the vendor's tool
+/// doesn't send it), for every such keyboard. Now each keyboard has its own (Settings ▸ Keyboards), starting from this.
 /// </param>
 /// <param name="CheckForUpdates">
 /// Whether a build with updates looks for a new version by itself, at launch and once a day. On unless the user turns

@@ -5,7 +5,16 @@ namespace MINIKeyboard.Presentation;
 // What each part of the window draws, in the presentation's own types.
 
 /// <summary>The keyboard as the main window draws it: its body and every control, turned the way it sits.</summary>
-public sealed record KeyboardDrawing(LayoutRect Frame, LayoutRect Bounds, EquatableList<ControlDrawing> Controls);
+/// <param name="Marquee">The rectangle being dragged to choose controls.</param>
+/// <param name="DragOffset">How far the dragged controls are drawn from their places.</param>
+/// <param name="GroupCount">How many controls are chosen together.</param>
+public sealed record KeyboardDrawing(
+    LayoutRect Frame,
+    LayoutRect Bounds,
+    EquatableList<ControlDrawing> Controls,
+    LayoutRect? Marquee = null,
+    LayoutPoint? DragOffset = null,
+    int GroupCount = 0);
 
 public abstract record ControlFace
 {
@@ -17,6 +26,9 @@ public abstract record ControlFace
 }
 
 /// <param name="LedColor">The key's colour, on the LED page of a keyboard that lights each key.</param>
+/// <param name="IsGrouped">One of the controls chosen together.</param>
+/// <param name="IsDragged">Being dragged: drawn moved by the drawing's <see cref="KeyboardDrawing.DragOffset"/>.</param>
+/// <param name="IsDropTarget">Where a dragged control would land — or, while the drop can't be made, nothing is.</param>
 public sealed record ControlDrawing(
     ControlRef Control,
     ControlFace Face,
@@ -24,7 +36,10 @@ public sealed record ControlDrawing(
     ActionCaption Caption,
     bool IsSelected,
     bool IsChanged,
-    Rgb? LedColor);
+    Rgb? LedColor,
+    bool IsGrouped = false,
+    bool IsDragged = false,
+    bool IsDropTarget = false);
 
 /// <summary>A keyboard's shape drawn small, for choosing one: keys, and each knob as one body.</summary>
 public sealed record ShapeDrawing(LayoutRect Frame, LayoutRect Bounds, EquatableList<ShapeItem> Items)
@@ -221,6 +236,7 @@ public sealed record LayoutChoice(string Id, int Keys, int Knobs, ShapeDrawing D
 /// </summary>
 /// <param name="Usb">"USB 1.1 · 12 Mb/s", or as much of it as the system tells.</param>
 /// <param name="Power">mA.</param>
+/// <param name="Communication">How the app talks to a 884x keyboard that answers; null for any other.</param>
 public sealed record KeyboardInfo(
     string UsbId,
     string? Name,
@@ -231,9 +247,16 @@ public sealed record KeyboardInfo(
     uint? Power,
     EquatableList<InfoInterface> Interfaces,
     InfoChannel Channel,
-    InfoCommands Commands)
+    InfoCommands Commands,
+    CommunicationState? Communication = null)
 {
-    internal static KeyboardInfo Of(ConnectedKeyboard keyboard, KeyboardIdentification? identification)
+    /// <param name="keyboard">The keyboard open.</param>
+    /// <param name="identification">What it said, once it was asked.</param>
+    /// <param name="communication">
+    /// How the app talks to a 884x keyboard that answers — chosen here or in Settings ▸ Keyboards.
+    /// </param>
+    internal static KeyboardInfo Of(
+        ConnectedKeyboard keyboard, KeyboardIdentification? identification, CommunicationState? communication = null)
     {
         var details = keyboard.Details;
         Firmware firmware;
@@ -265,7 +288,8 @@ public sealed record KeyboardInfo(
             details?.MaxPower,
             [.. interfaces],
             new InfoChannel(keyboard.InterfaceNumber, path, keyboard.ReportId, keyboard.ReportLength),
-            commands);
+            commands,
+            communication);
     }
 
     /// <summary>
@@ -440,7 +464,9 @@ public sealed record SimulatorChoice(string Id, SimulatorGroup Group, SimulatorK
                 new SimulatorChoice(model.Id, SimulatorGroup.K8890, new SimulatorKind.K8890(k8890.ReportId)),
             SimulatedKind.Identified { Identity: var identity } => new SimulatorChoice(
                 model.Id,
-                identity.RecordFormat == RecordFormat.Standard ? SimulatorGroup.Standard : SimulatorGroup.Legacy,
+                (model.RecordFormat ?? identity.RecordFormat) == RecordFormat.Standard
+                    ? SimulatorGroup.Standard
+                    : SimulatorGroup.Legacy,
                 new SimulatorKind.Identified(identity.KeyCount, identity.KnobCount, identity.Kind, usb)),
             _ => new SimulatorChoice(model.Id, SimulatorGroup.Unidentified, new SimulatorKind.Unidentified(usb)),
         };

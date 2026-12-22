@@ -3,6 +3,7 @@ using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
+using MINIKeyboard.Presentation;
 using static MINIKeyboard.Views.Strings;
 
 namespace MINIKeyboard.Views;
@@ -10,30 +11,39 @@ namespace MINIKeyboard.Views;
 /// <summary>
 /// Settings, as a page of the main window — the way the Windows 11 apps (Photos, Notepad, the Store) lay theirs out and
 /// Windows' guidelines for app settings ask: a page that fills the window, a title, sections under BodyStrong headings,
-/// and a card for each setting with its icon, name, a line on what it does, and its control on the right. What the app
-/// sends a keyboard, its updates (in a build that has them), the interface's language and light or dark, whatever the
+/// and a card for each setting with its icon, name, a line on what it does, and its control on the right. The app's
+/// updates (in a build that has them), each keyboard's options, the interface's language and light or dark, whatever the
 /// build adds from outside the repository — each folded into one card — and About last.
 /// </summary>
 internal sealed class SettingsPage
 {
+    /// <summary>How wide the page grows in a wide window.</summary>
+    private const double PageMaxWidth = 1000;
+
     private readonly ScrollViewer scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly SettingsExpander about;
     private readonly List<SettingsExpander> folds = [];
+    private readonly KeyboardsSection keyboards;
 
     /// <param name="hasUpdates">A build with updates of its own: the App section, for whether it looks by itself.</param>
     /// <param name="showLicenses">Opens the licenses of the software the app comes with.</param>
     /// <param name="extras">Sections from outside the repository, before About — none in a build without them.</param>
     public SettingsPage(
-        InterfaceSettings settings, AppInfo info, Action<Appearance> applyAppearance, bool hasUpdates,
-        Action showLicenses, IReadOnlyList<ExtraSettingsSection> extras)
+        InterfaceSettings settings, EditorModel editor, AppInfo info, Action<Appearance> applyAppearance,
+        bool hasUpdates, Action showLicenses, IReadOnlyList<ExtraSettingsSection> extras)
     {
         var choices = settings.Choices;
         var page = new StackPanel
         {
             Spacing = 4,
-            MaxWidth = 1000,
+            MaxWidth = PageMaxWidth,
             Margin = new Thickness(36, 8, 36, 36),
         };
+        // The page's width comes from the window's, not from what is on it: the scroll viewer centers content narrower
+        // than itself by the width the content asks for, so a page whose longest line changed — another keyboard
+        // chosen, a list opened — moved sideways and ran past the right edge.
+        scroller.SizeChanged += (_, args) =>
+            page.Width = Math.Clamp(args.NewSize.Width - page.Margin.Left - page.Margin.Right, 0, PageMaxWidth);
         page.Children.Add(new TextBlock
         {
             Text = T("Settings"),
@@ -42,16 +52,6 @@ internal sealed class SettingsPage
             Margin = new Thickness(0, 0, 0, 12),
         });
 
-        // What the app sends a keyboard to work around its firmware's bugs.
-        page.Children.Add(SectionHeader(T("Firmware Workarounds")));
-        var repeat = new ToggleSwitch { IsOn = choices.PreventLightingKeyRepeat };
-        repeat.Toggled += (_, _) => settings.Update(current => current with { PreventLightingKeyRepeat = repeat.IsOn });
-        page.Children.Add(Card(
-            Glyphs.Keyboard,
-            T("Prevent key repeat after changing the lighting"),
-            T("After its lighting is saved, the 1189:8890 keyboard repeats a key's first stroke without end when the key is pressed (its maker's software does the same). With this on, the app sends one more save after the lighting to stop that; the keys stay as they were. Off, the app sends just what the maker's software sends."),
-            repeat));
-
         if (hasUpdates)
         {
             page.Children.Add(SectionHeader(T("App")));
@@ -59,6 +59,11 @@ internal sealed class SettingsPage
             automatic.Toggled += (_, _) => settings.Update(current => current with { CheckForUpdates = automatic.IsOn });
             page.Children.Add(Card(Glyphs.Sync, T("Check for updates automatically"), null, automatic));
         }
+
+        // Each keyboard's options: what the app sends it, and how it talks to it.
+        page.Children.Add(SectionHeader(T("Keyboards")));
+        keyboards = new KeyboardsSection(editor);
+        page.Children.Add(keyboards.Root);
 
         // The interface.
         page.Children.Add(SectionHeader(T("Language & Appearance")));
@@ -158,6 +163,9 @@ internal sealed class SettingsPage
     }
 
     public UIElement Root => scroller;
+
+    /// <summary>The keyboards' options as they are now.</summary>
+    public void Refresh() => keyboards.Refresh();
 
 #if DEBUG
     /// <summary>For the debug screenshots: to the end of the page.</summary>

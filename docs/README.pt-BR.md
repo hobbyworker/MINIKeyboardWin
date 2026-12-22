@@ -77,7 +77,7 @@ app, vá em Configurações ▸ Aplicativos ▸ Aplicativos instalados, no Windo
 - Windows 10 versão 2004 ou posterior, ou Windows 11, em x64 ou ARM64
 - Nenhum driver e nenhuma permissão: os dois tipos são abertos como dispositivos HID.
   - O `1189:8890` é gravado pela interface de configuração dele (interface USB 1), como faz a ferramenta do
-    fabricante. O app nunca lê o que você digita.
+    fabricante. O app nunca lê o que você digita. A única exceção é **Digitar no Teclado**, enquanto estiver ativado.
   - Os demais teclados são gravados pela primeira interface USB deles, como faz o app do fabricante. Enquanto isso,
     você continua digitando normalmente com o teclado.
 
@@ -119,12 +119,19 @@ as respostas.
    do fabricante ou, no `1189:8890`, o número de teclas, de teclas por fileira e de botões giratórios — e a posição
    em que ele fica na sua frente. O app guarda as duas coisas para aquele ID USB. Depois, você pode mudá-las com
    **Forma…** e **Girar** (Ctrl+T). Um teclado que informou a forma só pode ser girado.
-3. Escolha uma camada e, no desenho do teclado, uma tecla ou uma ação de botão giratório.
+3. Escolha uma camada e, no desenho do teclado, uma tecla ou uma ação de botão giratório. Arraste uma tecla ou ação
+   de botão giratório sobre outra para trocá-las. Arraste a partir de um espaço vazio para selecionar várias e,
+   depois, arraste uma delas para mover todas.
 4. Atribua uma ação:
    - **Teclas** — segure as teclas modificadoras (Ctrl, Alt, Shift, Win e as do lado direito) e clique nas teclas;
      cada clique adiciona um toque. **Só modificadoras** transforma a tecla em uma tecla modificadora. **QWERTY**
      dispõe as teclas como num teclado completo, e **ABC**, em grupos. Só é possível clicar nas teclas que o teclado
      aceita.
+   - **Digitar no Teclado**, ao lado de **QWERTY** e **ABC** — pressione as teclas no seu próprio teclado em vez de
+     clicar nelas. As modificadoras que estiverem pressionadas vão junto, e só modificadoras transformam a tecla em
+     uma tecla modificadora. Enquanto estiver ativado, os atalhos vão para a tecla, não para o app. Isso vale também
+     para Win, Alt+Tab e as outras que o Windows reserva para si, exceto Ctrl+Alt+Del e Win+L. Enquanto um leitor de
+     tela estiver em uso, elas ficam com o Windows.
    - **Multimídia**, **Mouse** — substituem o que a tecla fazia.
    - **LED** — a iluminação da camada. No firmware novo, escolha uma das teclas 1–16 para dar uma cor a ela.
    - **Atraso** — no firmware que guarda os atrasos.
@@ -135,11 +142,22 @@ Em ⋯ ▸ **Ajustes** (Ctrl+,), você escolhe o idioma da interface (um dos 22 
 escuro. O app da página Releases também tem ali **App ▸ Buscar atualizações automaticamente**. Em **Sobre**, no
 final, você vê a versão, os links e **Software Incluído** — as licenças do software que acompanha o app.
 
-Em **Ajustes ▸ Contornos para falhas do firmware**, **Evitar a repetição de teclas após mudar a iluminação** vem
-ativado por padrão. O firmware do `1189:8890` repete sem parar o primeiro caractere de uma tecla depois que a
-iluminação é salva (o software do fabricante faz o mesmo), então o app envia mais um comando de salvar, sem nenhuma
-tecla, depois da iluminação. Desativado, o app envia apenas o mesmo que o software do fabricante. Esse teclado também
-esquece a iluminação quando é desconectado.
+**Ajustes ▸ Teclados** tem opções para cada teclado que você já conectou. Teclados que informam o mesmo as
+compartilham.
+
+Em **Ajustes ▸ Teclados ▸ Contornos para falhas do firmware**, **Evitar a repetição de teclas após mudar a
+iluminação** vem ativado por padrão. O firmware do `1189:8890` repete sem parar o primeiro caractere de uma tecla
+depois que a iluminação é salva (o software do fabricante faz o mesmo), então o app envia mais um comando de salvar,
+sem nenhuma tecla, depois da iluminação. Desativado, o app envia apenas o mesmo que o software do fabricante. Esse
+teclado também esquece a iluminação quando é desconectado.
+
+No `1189:8890`, **F13–F24** e **Mais teclas multimídia** adicionam teclas que o software do fabricante não oferece.
+Elas foram testadas em um teclado com ID do relatório 3, no qual já vêm ativadas. Com ID do relatório 0 ou 2, F13–F24
+não foram testadas e começam desativadas, e as outras teclas multimídia não podem ser adicionadas.
+
+Em um teclado que informa o tipo, **Comunicação** define como o app fala com ele. **Automático** segue o tipo
+informado e pergunta das duas formas a um tipo ainda não testado; **Antigo** e **Padrão** fixam uma delas. Se as
+teclas não forem lidas ou salvas corretamente, tente outra opção. Também está em **Informações do teclado** (ⓘ).
 
 ## Estrutura
 
@@ -171,7 +189,7 @@ Zero avisos é o padrão. Avisos são corrigidos, não desativados.
   mostra só o que foi definido nele.
 - Um teclado aberto por vez. Com vários conectados, o botão ao lado do status da conexão escolhe qual; o app abre o
   escolhido da última vez ou, se não houver, o primeiro que encontrar — um `1189:8890` primeiro.
-- Não há ações para mover o mouse nem para arrastar.
+- Uma tecla não pode mover o mouse nem arrastar.
 
 ## Licença
 

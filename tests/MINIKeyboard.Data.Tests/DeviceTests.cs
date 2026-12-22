@@ -151,6 +151,57 @@ public class DeviceTests
         Assert.Equal(25, keyboard.Record(1, 25)![1]);
     }
 
+    /// <summary>
+    /// The 1189:8840 of three keys and a knob that answers type 77 and takes legacy records: identified, it is asked in
+    /// both formats and talked to in the one it answers.
+    /// </summary>
+    [Fact]
+    public async Task AKeyboardWhoseTypeMisleadsIsAskedInBothFormats()
+    {
+        var log = new DeviceLogStore();
+        var model = SimulatedModel.All().Single(model => model.Firmware == RecordFormat.Legacy);
+        Assert.Equal("1189:8840-3-1-77-legacy", model.Id);
+        var keyboard = new SimulatedKeyboard(model);
+        var device = Device(keyboard, log);
+        Assert.Equal(ReadAnswer.Nothing, await device.ReadAnswerAsync(RecordFormat.Standard, Cancellation));
+        Assert.Equal(new ReadAnswer(24, true), await device.ReadAnswerAsync(RecordFormat.Legacy, Cancellation));
+        var identification = await new IdentifyKeyboardUseCase(device).ExecuteAsync(keyboard.Keyboard(), Cancellation);
+        Assert.Equal(new CommandSet.Records(RecordFormat.Legacy), identification.Commands);
+        Assert.Equal(FormatSettlement.Answered, identification.Settlement);
+        // The asking left no answer behind for the next read.
+        var layout = KeyboardLayout.Named("3add1")!;
+        var read = await device.ReadActionsAsync(0, RecordFormat.Legacy, layout, Cancellation);
+        Assert.True(read.Unread.IsEmpty);
+        Assert.Equal(layout.Controls.Count, read.Actions.Count);
+    }
+
+    /// <summary>
+    /// A type below 10 on standard firmware, which answers 15 records of a legacy read as the 514C:8850 does: it is
+    /// talked to in standard records, and what is saved reads back.
+    /// </summary>
+    [Fact]
+    public async Task APartOfALegacyReadIsNotTakenForLegacyFirmware()
+    {
+        var log = new DeviceLogStore();
+        var model = new SimulatedModel(
+            new UsbIdentity(0x1189, 0x8840), new SimulatedKind.Identified(new KeyboardIdentity(3, 1, 5)), RecordFormat.Standard);
+        var keyboard = new SimulatedKeyboard(model);
+        var device = Device(keyboard, log);
+        Assert.Equal(new ReadAnswer(15, false), await device.ReadAnswerAsync(RecordFormat.Legacy, Cancellation));
+        var identification = await new IdentifyKeyboardUseCase(device).ExecuteAsync(keyboard.Keyboard(), Cancellation);
+        Assert.Equal(new CommandSet.Records(RecordFormat.Standard), identification.Commands);
+        Assert.Equal(FormatSettlement.Answered, identification.Settlement);
+
+        var layout = KeyboardLayout.Named("3add1")!;
+        var press = ControlId.Knob(1, KnobPart.Press);
+        var configuration = new KeyboardConfiguration(3);
+        configuration.Set(new KeyAction.Media(MediaKey.Mute), press, 0);
+        await device.WriteAsync(configuration, identification.Commands, layout, Cancellation);
+        var read = await device.ReadActionsAsync(0, RecordFormat.Standard, layout, Cancellation);
+        Assert.True(read.Unread.IsEmpty);
+        Assert.Equal(new KeyAction.Media(MediaKey.Mute), read.Actions[press]);
+    }
+
     /// <summary>The 8890's packets go out after its report ID, padded to its report's length.</summary>
     [Fact]
     public async Task The8890()

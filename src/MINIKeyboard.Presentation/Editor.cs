@@ -30,6 +30,9 @@ public sealed class EditorDependencies
     /// <summary>Choosing which of the keyboards plugged in is open.</summary>
     public SelectKeyboardUseCase? SelectKeyboard { get; init; }
 
+    /// <summary>Each keyboard's options, and the keyboards connected before.</summary>
+    public KeyboardOptionsUseCase? KeyboardOptions { get; init; }
+
     /// <summary>
     /// Told each time a keyboard on USB took a save — the user got what they came for. Not for the simulator's saves, a
     /// save the keyboard read back differently, one that couldn't be read back, or one that failed.
@@ -44,7 +47,7 @@ public sealed class EditorDependencies
 }
 
 /// <summary>What the editor holds between the user's doings.</summary>
-internal sealed class EditorState
+internal sealed class EditorState(KeyboardOptionsUseCase? keyboardOptions)
 {
     public Activity? Activity { get; set; }
 
@@ -88,10 +91,58 @@ internal sealed class EditorState
     /// <summary>The keyboards on USB and the one open.</summary>
     public AttachedKeyboards Attached { get; set; } = AttachedKeyboards.None;
 
+    /// <summary>
+    /// Controls chosen together by dragging a rectangle over them — dragging one of them moves them all.
+    /// </summary>
+    public HashSet<ControlId> Group { get; set; } = [];
+
+    /// <summary>A rectangle being dragged, or controls being moved.</summary>
+    public CanvasDrag? Drag { get; set; }
+
+    /// <summary>Keys typed on the computer's keyboard go to the selected key, as the Keys page's keys do.</summary>
+    public bool IsTypingKeys { get; set; }
+
+    /// <summary>The modifiers held down on the computer's keyboard now, while typing keys.</summary>
+    public Modifiers TypedDown { get; set; } = Modifiers.None;
+
+    /// <summary>The modifiers held on the computer's keyboard while typing keys, at most, since the first went down.</summary>
+    public Modifiers TypedModifiers { get; set; } = Modifiers.None;
+
+    /// <summary>Whether a key went down while <see cref="TypedModifiers"/> were held.</summary>
+    public bool TypedKeyWhileHeld { get; set; }
+
+    /// <summary>The keyboards connected before, whose options Settings lists.</summary>
+    public IReadOnlyList<KeyboardModel> KnownModels { get; set; } = keyboardOptions?.KnownModels() ?? [];
+
+    /// <summary>Each keyboard's options as last read or set.</summary>
+    public Dictionary<KeyboardModel, KeyboardOptions> ModelOptions { get; } = [];
+
+    /// <summary>What was set for simulated keyboards — kept while the app runs, never saved.</summary>
+    public Dictionary<KeyboardModel, KeyboardOptions> SimulatorOptions { get; } = [];
+
+    public KeyboardOptionsUseCase? OptionsUseCase => keyboardOptions;
+
     public ConnectedKeyboard? Keyboard => Connection.Keyboard;
 
+    /// <summary>Which keyboard is connected, as its options know it — once it is identified.</summary>
+    public KeyboardModel? CurrentModel =>
+        Keyboard is { } keyboard && Identification is { } identification
+            ? KeyboardModel.Of(keyboard.Usb, identification)
+            : null;
+
+    /// <summary>The connected keyboard's options — a simulated keyboard's own (<see cref="SimulatorOptions"/>).</summary>
+    public KeyboardOptions? CurrentOptions => CurrentModel is { } model
+        ? KeyboardSource.IsSimulated
+            ? SimulatorOptions.GetValueOrDefault(model) ?? KeyboardOptions.Defaults(model)
+            : OptionsFor(model)
+        : null;
+
+    /// <summary>The options kept for <paramref name="model"/>, or what it starts with.</summary>
+    public KeyboardOptions OptionsFor(KeyboardModel model) =>
+        ModelOptions.GetValueOrDefault(model) ?? keyboardOptions?.Options(model) ?? KeyboardOptions.Defaults(model);
+
     public KeyboardCapabilities? Capabilities =>
-        Identification is { } identification ? new KeyboardCapabilities(identification.Commands) : null;
+        Identification is { } identification ? KeyboardCapabilities.Of(identification.Commands, CurrentOptions) : null;
 
     /// <summary>Connected, identified and not busy.</summary>
     public bool IsReady => Keyboard is not null && Identification is not null && Activity is null;
@@ -132,6 +183,15 @@ internal sealed class EditorState
     {
         Notice = notice;
         NoticeSerial++;
+    }
+
+    /// <summary>Turns typing keys on or off, starting afresh with no modifier held.</summary>
+    public void SetTypingKeys(bool isOn)
+    {
+        IsTypingKeys = isOn;
+        TypedDown = Modifiers.None;
+        TypedModifiers = Modifiers.None;
+        TypedKeyWhileHeld = false;
     }
 
     public void Report(EditOutcome outcome)
@@ -177,7 +237,9 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
     private static readonly ClearUseCase ClearRule = new();
     private static readonly SetLightingUseCase SetLightingRule = new();
 
-    private readonly EditorState state = new();
+    private static readonly RearrangeUseCase RearrangeRule = new();
+
+    private readonly EditorState state = new(dependencies.KeyboardOptions);
 
     /// <summary>Raised after every change, once the change is done, so handlers can read it.</summary>
     public event EventHandler? Changed;
@@ -247,7 +309,13 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
 
     public EditorTab Tab => state.Tab;
 
-    public void SetTab(EditorTab tab) => Update(state => state.Tab = tab);
+    /// <summary>Goes to the page <paramref name="tab"/>; typing keys ends with the Keys page.</summary>
+    public void SetTab(EditorTab tab) => Update(state =>
+    {
+        if (tab != EditorTab.Keys && state.IsTypingKeys)
+            state.SetTypingKeys(false);
+        state.Tab = tab;
+    });
 
     public int Layer => state.Layer;
 
@@ -291,7 +359,10 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
             state.PendingSwitch = null;
             state.Identification = null;
             state.Selection = null;
+            state.Group = [];
+            state.Drag = null;
             state.Held = Modifiers.None;
+            state.SetTypingKeys(false);
             // A sheet for the keyboard that went goes with it; the next one asks again if it needs to.
             state.IsChoosingLayout = false;
             if (state.Keyboard is not { } keyboard)
@@ -315,17 +386,17 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
     {
         if (dependencies.SelectKeyboard is null || !CanSwitchKeyboard || id == state.Attached.Selected)
             return;
-        Switch(new KeyboardSwitch.Keyboard(id));
+        _ = SwitchAsync(new KeyboardSwitch.Keyboard(id));
     }
 
     /// <summary>Does the switch that waited, losing the changes not saved.</summary>
-    public void ConfirmSwitch()
+    public async Task ConfirmSwitchAsync()
     {
         if (state.PendingSwitch is not { } pending)
             return;
         Update(state => state.PendingSwitch = null);
         if (CanSwitchKeyboard)
-            Perform(pending);
+            await PerformAsync(pending);
     }
 
     /// <summary>Forgets the switch that waited: the keyboard and its changes stay.</summary>
@@ -335,15 +406,17 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
     /// Switches now — or, with changes not saved that the keyboard connected could still take, keeps the switch until
     /// the user says. Once the keyboard has gone, or none opened, its changes can't be saved anywhere: nothing to ask.
     /// </summary>
-    private void Switch(KeyboardSwitch next)
+    private Task SwitchAsync(KeyboardSwitch next)
     {
         if (state.Configuration.HasUnsavedChanges && state.Keyboard is not null && state.Identification is not null)
+        {
             Update(state => state.PendingSwitch = next);
-        else
-            Perform(next);
+            return Task.CompletedTask;
+        }
+        return PerformAsync(next);
     }
 
-    private void Perform(KeyboardSwitch next)
+    private async Task PerformAsync(KeyboardSwitch next)
     {
         switch (next)
         {
@@ -355,7 +428,51 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
                 keyboardSource.Select(selected);
                 Update(state => state.KeyboardSource = selected);
                 break;
+            case KeyboardSwitch.Communication { Choice: var choice }:
+                await ApplyCommunicationAsync(choice);
+                break;
         }
+    }
+
+    /// <summary>
+    /// Talks to the connected keyboard as <paramref name="choice"/> says from now on: identifies it again, which settles
+    /// the format, and reads it in that.
+    /// </summary>
+    private async Task ApplyCommunicationAsync(CommunicationChoice choice)
+    {
+        if (state.CurrentModel is not KeyboardModel.Identified model || state.Activity is not null
+            || state.CurrentOptions is not { } options)
+        {
+            return;
+        }
+        Update(state =>
+        {
+            SetCurrentOptions(state, model, options with { RecordFormat = choice.RecordFormat() });
+            state.Identification = null;
+            state.Selection = null;
+            state.Group = [];
+            state.Drag = null;
+        });
+        await IdentifyAsync();
+    }
+
+    /// <summary>Keeps <paramref name="options"/> for <paramref name="model"/>; the keyboard's capabilities follow at once.</summary>
+    private static void SetOptions(EditorState state, KeyboardModel model, KeyboardOptions options)
+    {
+        state.OptionsUseCase?.Save(options, model);
+        state.ModelOptions[model] = state.OptionsUseCase?.Options(model) ?? options;
+    }
+
+    /// <summary>
+    /// Keeps <paramref name="options"/> for the connected keyboard, <paramref name="model"/> — for a simulated one, only
+    /// while the app runs and apart from a real keyboard's, so trying a setting on the simulator changes no keyboard's.
+    /// </summary>
+    private static void SetCurrentOptions(EditorState state, KeyboardModel model, KeyboardOptions options)
+    {
+        if (state.KeyboardSource.IsSimulated)
+            state.SimulatorOptions[model] = options;
+        else
+            SetOptions(state, model, options);
     }
 
     /// <summary>
@@ -389,7 +506,8 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
         KeyboardIdentification? identified = null;
         try
         {
-            identified = await dependencies.IdentifyKeyboard.ExecuteAsync(keyboard);
+            var simulated = state.KeyboardSource.IsSimulated ? new SimulatorOptions(state.SimulatorOptions) : null;
+            identified = await dependencies.IdentifyKeyboard.ExecuteAsync(keyboard, simulated);
         }
         catch (KeyboardDeviceException)
         {
@@ -409,7 +527,17 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
         {
             state.Activity = null;
             state.Identification = identified;
-            var capabilities = new KeyboardCapabilities(identified.Commands);
+            if (state.CurrentModel is { } model)
+            {
+                if (state.OptionsUseCase is { } options)
+                    state.ModelOptions[model] = options.Options(model);
+                if (!state.KeyboardSource.IsSimulated && model.HasOptions && !state.KnownModels.Contains(model))
+                {
+                    state.OptionsUseCase?.Remember(model);
+                    state.KnownModels = state.OptionsUseCase?.KnownModels() ?? state.KnownModels;
+                }
+            }
+            var capabilities = KeyboardCapabilities.Of(identified.Commands, state.CurrentOptions);
             var resolved = dependencies.ResolveLayout.Execute(keyboard, identified);
             state.IsChoosingLayout = resolved.NeedsChoice;
             state.ResolvedLayout = resolved;
@@ -419,38 +547,51 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
                 state.Tab = EditorTab.Keys;
             return capabilities.Reading == ReadSupport.OnConnect;
         });
-        if (readNow)
-            await ReadAsync(announce: false);
-        if (state.ConnectionSerial == serial && identified.Identity is { IsKnownKind: false } identity)
+        var readFailed = readNow && await ReadAsync(announce: false) == false;
+        // A read that failed in a format that may be wrong says where to change it, in place of this.
+        if (state.ConnectionSerial == serial && identified.Identity is { IsKnownKind: false } identity
+            && !(readFailed && identified.FormatMayBeWrong))
+        {
             Update(state => state.Show(new Notice.UntestedFirmware(identity.Kind)));
+        }
     }
 
     // Reading and saving
 
     public Task ReadAsync() => ReadAsync(announce: true);
 
-    private async Task ReadAsync(bool announce)
+    /// <summary>
+    /// Whether the read went through — null when there was nothing to read or the keyboard changed. A read that came
+    /// back short in a format that may be wrong didn't: what did come may be another format's records (a standard
+    /// keyboard answers a legacy read with fewer records), so it says where to change the format.
+    /// </summary>
+    private async Task<bool?> ReadAsync(bool announce)
     {
         if (state.Capabilities is not { } capabilities || state.ResolvedLayout is not { } resolved)
-            return;
+            return null;
         if (!(state.IsReady && state.ReadsBack))
-            return;
+            return null;
         var serial = state.ConnectionSerial;
         var configuration = state.Configuration.Clone();
         Update(state => state.Activity = ActivityKind.Reading);
         var outcome = await dependencies.ReadKeyboard.ExecuteAsync(configuration, capabilities, resolved.Layout);
         if (await KeyboardChangedAsync(serial))
-            return;
-        Update(state =>
+            return null;
+        return Update(state =>
         {
             state.Activity = null;
             state.Configuration = outcome.Configuration;
-            if (outcome.Error is not null)
-                state.Show(new Notice.ReadFailed());
-            else if (!outcome.Unread.IsEmpty)
+            var formatMayBeWrong = state.Identification?.FormatMayBeWrong == true;
+            if (outcome.Error is not null || (!outcome.Unread.IsEmpty && formatMayBeWrong))
+            {
+                state.Show(formatMayBeWrong ? new Notice.ReadFailedTryOtherFormat() : new Notice.ReadFailed());
+                return false;
+            }
+            if (!outcome.Unread.IsEmpty)
                 state.Show(new Notice.ReadIncomplete());
             else if (announce)
                 state.Show(new Notice.ReadComplete());
+            return true;
         });
     }
 
@@ -523,6 +664,8 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
         var chosen = dependencies.ChooseLayout.Execute(resolved, layout, rotation, keyboard.Usb);
         if (state.Selection is { } selection && !chosen.Layout.Has(selection))
             state.Selection = null;
+        state.Group.IntersectWith(chosen.Layout.Controls);
+        state.Drag = null;
         state.ResolvedLayout = chosen;
         state.IsChoosingLayout = false;
     });
@@ -560,8 +703,10 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
 
     public void Select(ControlRef control) => Update(state =>
     {
-        if (state.IsReady)
-            state.Selection = control.Id;
+        if (!state.IsReady)
+            return;
+        state.Selection = control.Id;
+        state.Group = [];
     });
 
     private void Edit(Func<KeyboardConfiguration, EditTarget, EditOutcome> change) => Update(state =>
@@ -619,7 +764,22 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
     public void SetKeyDelay(uint milliseconds) =>
         Edit((configuration, target) => SetKeyDelayRule.Execute(milliseconds, configuration, target));
 
-    public void ClearSelected() => Edit(ClearRule.Execute);
+    /// <summary>The selected key — or the keys chosen together.</summary>
+    public void ClearSelected()
+    {
+        if (state.Group.Count == 0)
+        {
+            Edit(ClearRule.Execute);
+            return;
+        }
+        Update(state =>
+        {
+            if (!state.IsReady || state.Capabilities is not { } capabilities)
+                return;
+            foreach (var control in state.Group.Order())
+                state.Report(ClearRule.Execute(state.Configuration, new EditTarget(capabilities, state.Layer, control)));
+        });
+    }
 
     public void ClearLayer()
     {
@@ -661,7 +821,7 @@ public sealed partial class EditorModel(EditorDependencies dependencies)
             return;
         if (SourceNamed(id) is not { } selected || selected == state.KeyboardSource)
             return;
-        Switch(new KeyboardSwitch.Simulator(id));
+        _ = SwitchAsync(new KeyboardSwitch.Simulator(id));
     }
 
     /// <summary>The simulated keyboard <paramref name="id"/> names, or with null the keyboard on USB.</summary>

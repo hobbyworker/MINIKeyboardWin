@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using MINIKeyboard.Presentation;
 using static MINIKeyboard.Views.Strings;
 
@@ -115,7 +117,8 @@ internal sealed class ActionPanel
 /// <summary>
 /// Modifiers to hold, then a key: each key pressed is added to the selected key's presses. The keys are laid out as on
 /// a full-size keyboard or in groups, as the user picks — until then, as the keyboard's vendor tool does — and only
-/// the keys the keyboard is given can be pressed.
+/// the keys the keyboard is given can be pressed. Or typed on the computer's keyboard, while Type on Keyboard is on (the
+/// window takes the keys).
 /// </summary>
 internal sealed class KeysPage
 {
@@ -123,6 +126,7 @@ internal sealed class KeysPage
     private readonly InterfaceSettings settings;
     private readonly Segmented arrangement = new();
     private readonly Button modifiersOnly;
+    private readonly ToggleButton typing = new();
     private readonly TextBlock note = Ui.Caption("");
     private readonly Border shown = new();
     private readonly StackPanel qwerty = new() { Spacing = 16 };
@@ -133,6 +137,10 @@ internal sealed class KeysPage
     private IReadOnlyList<BoardCap>? shownBoard;
     private IReadOnlyList<KeyUsage>? shownMore;
     private (IReadOnlyList<KeyGroup> Groups, IReadOnlyList<KeyUsage> Symbols)? shownGroups;
+    private bool updating;
+
+    /// <summary>Type on Keyboard, while on: red, as what takes the keyboard's keys from the app.</summary>
+    private static readonly Windows.UI.Color TypingRed = Windows.UI.Color.FromArgb(255, 0xC4, 0x2B, 0x1C);
 
     public KeysPage(EditorModel editor, InterfaceSettings settings)
     {
@@ -151,11 +159,35 @@ internal sealed class KeysPage
         Ui.Tooltip(modifiersOnly, T("Makes the key hold these modifiers, as a modifier key does."));
         modifiersOnly.Click += (_, _) => editor.AssignHeldModifiers();
 
+        var typingLabel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        typingLabel.Children.Add(Ui.Icon(Glyphs.Keyboard, 14));
+        typingLabel.Children.Add(new TextBlock { Text = T("Type on Keyboard") });
+        typing.Content = typingLabel;
+        typing.VerticalAlignment = VerticalAlignment.Center;
+        // Red while on, the way WinUI's own checked colours are set aside: before the template reads them.
+        var red = new SolidColorBrush(TypingRed);
+        var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+        foreach (var state in new[] { "", "PointerOver", "Pressed" })
+        {
+            typing.Resources["ToggleButtonBackgroundChecked" + state] = red;
+            typing.Resources["ToggleButtonBorderBrushChecked" + state] = red;
+            typing.Resources["ToggleButtonForegroundChecked" + state] = white;
+        }
+        Ui.Tooltip(typing, T("Keys you press on your keyboard are added to the selected key."));
+        typing.Click += (_, _) =>
+        {
+            if (!updating)
+                editor.SetTypingKeys(typing.IsChecked == true);
+        };
+
+        var start = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        start.Children.Add(arrangement.Control);
+        start.Children.Add(typing);
         var row = new Grid { ColumnSpacing = 12 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(modifiersOnly, 1);
-        row.Children.Add(arrangement.Control);
+        row.Children.Add(start);
         row.Children.Add(modifiersOnly);
         var top = new StackPanel { Spacing = 8 };
         top.Children.Add(row);
@@ -181,13 +213,26 @@ internal sealed class KeysPage
     {
         var current = Arrangement;
         arrangement.SelectedIndex = current == KeyArrangement.Qwerty ? 0 : 1;
+        var isTyping = editor.IsTypingKeys;
+        updating = true;
+        typing.IsChecked = isTyping;
+        updating = false;
         var limit = editor.PressLimit;
-        note.Text = limit == 0
-            ? T("Modifiers apply to the next key.")
-            : editor.ModifiersCountAsPresses
-                ? T("Modifiers apply to the next key. A key holds up to %lld presses, each modifier counting as one.",
-                    limit)
-                : T("Modifiers apply to the next key. A key holds up to %lld presses.", limit);
+        if (isTyping)
+        {
+            note.Text = T("Press keys on your keyboard to add them to the selected key, with any modifiers held. Modifiers pressed alone make it a modifier key. While this is on, your keyboard’s shortcuts don’t reach the app.");
+            note.Style = Styles.Get("CriticalCaptionTextStyle");
+        }
+        else
+        {
+            note.Text = limit == 0
+                ? T("Modifiers apply to the next key.")
+                : editor.ModifiersCountAsPresses
+                    ? T("Modifiers apply to the next key. A key holds up to %lld presses, each modifier counting as one.",
+                        limit)
+                    : T("Modifiers apply to the next key. A key holds up to %lld presses.", limit);
+            note.Style = Styles.Get("CaptionDimTextStyle");
+        }
         var held = editor.HeldModifiers;
         modifiersOnly.IsEnabled = held.Count > 0;
 

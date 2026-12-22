@@ -110,6 +110,9 @@ public readonly record struct KeyboardIdentity(byte KeyCount, byte KnobCount, by
 {
     public RecordFormat RecordFormat => Kind >= 10 ? RecordFormat.Standard : RecordFormat.Legacy;
 
+    /// <summary>The other format that answers identification — asked when the type's doesn't answer.</summary>
+    public RecordFormat OtherRecordFormat => Kind >= 10 ? RecordFormat.Legacy : RecordFormat.Standard;
+
     /// <summary>
     /// Whether the type is one the app's rules were made from: 0 and 1, which the cross-platform app tells two layouts of
     /// four keys and a knob apart by, 10, its standard firmware, and 11, the 514C:8850 tried. Any other is handled the
@@ -120,4 +123,13 @@ public readonly record struct KeyboardIdentity(byte KeyCount, byte KnobCount, by
 
 /// <summary>What the app learned about a keyboard once it was connected.</summary>
 /// <param name="Identity">What a 884x keyboard said about itself; null on the 8890 and on a keyboard that did not answer.</param>
-public sealed record KeyboardIdentification(CommandSet Commands, KeyboardIdentity? Identity);
+/// <param name="Settlement">How the record format was settled.</param>
+public sealed record KeyboardIdentification(
+    CommandSet Commands, KeyboardIdentity? Identity, FormatSettlement Settlement = FormatSettlement.ByType)
+{
+    /// <summary>
+    /// Whether the format is one the keyboard might not take — the user's choice, or a guess no read confirmed — so a
+    /// read that fails points at it.
+    /// </summary>
+    public bool FormatMayBeWrong => Settlement is FormatSettlement.Chosen or FormatSettlement.Unanswered;
+}
