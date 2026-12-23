@@ -262,9 +262,14 @@ internal sealed class Header
             // A layout still comes while the window closes, after its AppWindow is gone — nothing to fit then.
             if (Bar.XamlRoot is not { } root || window.AppWindow?.TitleBar is not { } titleBar)
                 return;
+            // Windows gives a negative inset while the window is minimized, and for a moment as it comes back, and a column
+            // can't be that wide. The widths from before stay — a window that comes back isn't always laid out again.
+            var (left, right) = (titleBar.LeftInset, titleBar.RightInset);
+            if (left < 0 || right < 0)
+                return;
             var scale = root.RasterizationScale;
-            Fit(leftInset, titleBar.LeftInset / scale);
-            Fit(rightInset, titleBar.RightInset / scale);
+            Fit(leftInset, left / scale);
+            Fit(rightInset, right / scale);
             RectInt32[] rects = [.. clickable
                 .Where(element => Shown(element) && element.ActualWidth > 0)
                 .Select(element => Physical(element, scale))];
